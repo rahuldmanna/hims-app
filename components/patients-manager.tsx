@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import type { Gender, Patient, UserRole } from "@prisma/client";
+import { Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -27,6 +28,7 @@ import {
 interface PatientsManagerProps {
     initialPatients: Patient[];
     role: UserRole;
+    showRegistrationForm?: boolean;
 }
 
 const EMPTY_FORM = {
@@ -41,8 +43,16 @@ const EMPTY_FORM = {
     emergencyContactPhone: "",
 };
 
-export function PatientsManager({ initialPatients, role }: PatientsManagerProps) {
+export function PatientsManager({
+    initialPatients,
+    role,
+    showRegistrationForm = true,
+}: PatientsManagerProps) {
     const [patients, setPatients] = useState<Patient[]>(initialPatients);
+    const [searchQuery, setSearchQuery] = useState("");
+    const [genderFilter, setGenderFilter] = useState<"ALL" | Gender>("ALL");
+    const [searching, setSearching] = useState(false);
+
     const [form, setForm] = useState(EMPTY_FORM);
     const [submitting, setSubmitting] = useState(false);
     const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(
@@ -63,6 +73,42 @@ export function PatientsManager({ initialPatients, role }: PatientsManagerProps)
 
     const canWrite = role === "ADMIN" || role === "RECEPTION";
     const canDelete = role === "ADMIN";
+
+    // Sync with backend search API when searchQuery changes (debounced)
+    useEffect(() => {
+        const trimmed = searchQuery.trim();
+        const timer = setTimeout(async () => {
+            setSearching(true);
+            try {
+                const url = trimmed
+                    ? `/api/patients?q=${encodeURIComponent(trimmed)}`
+                    : "/api/patients";
+                const res = await fetch(url);
+                if (res.ok) {
+                    const data = await res.json();
+                    setPatients(data.patients ?? []);
+                }
+            } catch {
+                // Keep current list on transient network error
+            } finally {
+                setSearching(false);
+            }
+        }, 200);
+
+        return () => clearTimeout(timer);
+    }, [searchQuery]);
+
+    const visiblePatients = useMemo(() => {
+        if (genderFilter === "ALL") return patients;
+        return patients.filter((p) => p.gender === genderFilter);
+    }, [patients, genderFilter]);
+
+    const hasActiveFilters = searchQuery.trim().length > 0 || genderFilter !== "ALL";
+
+    function clearFilters() {
+        setSearchQuery("");
+        setGenderFilter("ALL");
+    }
 
     async function handleCreate(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
@@ -177,14 +223,15 @@ export function PatientsManager({ initialPatients, role }: PatientsManagerProps)
 
     return (
         <div className="space-y-6">
-            <div>
-                <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-                    Patient Registration & Records
-                </h1>
-                <p className="text-sm text-slate-600">
-                    Register patients with auto-generated UHIDs and maintain demographics and emergency
-                    contacts.
-                </p>
+            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                    <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
+                        Patient Directory & Records
+                    </h1>
+                    <p className="text-sm text-slate-600">
+                        Search by UHID, patient name, or phone number, and review patient demographics.
+                    </p>
+                </div>
             </div>
 
             {feedback && (
@@ -199,7 +246,7 @@ export function PatientsManager({ initialPatients, role }: PatientsManagerProps)
                 </div>
             )}
 
-            {canWrite && (
+            {canWrite && showRegistrationForm && (
                 <Card>
                     <CardHeader>
                         <CardTitle>New Patient Registration</CardTitle>
@@ -286,7 +333,7 @@ export function PatientsManager({ initialPatients, role }: PatientsManagerProps)
                                     required
                                     value={form.address}
                                     onChange={(e) => setForm({ ...form, address: e.target.value })}
-                                    placeholder="42MG Road, Varanasi, UP"
+                                    placeholder="42 MG Road, Varanasi, UP"
                                 />
                             </div>
 
@@ -323,40 +370,90 @@ export function PatientsManager({ initialPatients, role }: PatientsManagerProps)
             )}
 
             <Card>
-                <CardHeader>
-                    <CardTitle>Registered Patients ({patients.length})</CardTitle>
+                <CardHeader className="space-y-4">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                            <CardTitle>Patients ({visiblePatients.length})</CardTitle>
+                            <CardDescription>
+                                {searching
+                                    ? "Searching directory..."
+                                    : "Showing matching patient records from the database."}
+                            </CardDescription>
+                        </div>
+                        {hasActiveFilters && (
+                            <Button variant="ghost" size="sm" onClick={clearFilters} className="gap-1.5">
+                                <X className="h-4 w-4" />
+                                Reset filters
+                            </Button>
+                        )}
+                    </div>
+
+                    {/* Search & Gender Filter Bar */}
+                    <div className="grid gap-3 sm:grid-cols-3">
+                        <div className="relative sm:col-span-2">
+                            <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-slate-400" />
+                            <Input
+                                aria-label="Search patients by UHID, name, or phone"
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                placeholder="Search by UHID (e.g. UHID-2026), name, or phone..."
+                                className="pl-9"
+                            />
+                        </div>
+
+                        <div>
+                            <select
+                                aria-label="Filter patients by gender"
+                                value={genderFilter}
+                                onChange={(e) => setGenderFilter(e.target.value as "ALL" | Gender)}
+                                className="flex h-10 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                            >
+                                <option value="ALL">All Genders</option>
+                                <option value="MALE">Male</option>
+                                <option value="FEMALE">Female</option>
+                                <option value="OTHER">Other</option>
+                            </select>
+                        </div>
+                    </div>
                 </CardHeader>
+
                 <CardContent>
                     <div className="overflow-x-auto">
                         <Table>
                             <TableHeader>
                                 <TableRow>
                                     <TableHead>UHID</TableHead>
-                                    <TableHead>Name</TableHead>
+                                    <TableHead>Patient Name</TableHead>
                                     <TableHead>Age / Gender</TableHead>
                                     <TableHead>Phone</TableHead>
+                                    <TableHead>Address</TableHead>
                                     <TableHead>Emergency Contact</TableHead>
                                     {canWrite && <TableHead className="text-right">Actions</TableHead>}
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {patients.length === 0 ? (
+                                {visiblePatients.length === 0 ? (
                                     <TableRow>
-                                        <TableCell colSpan={6} className="text-center text-slate-500">
-                                            No patients registered yet.
+                                        <TableCell colSpan={7} className="py-8 text-center text-slate-500">
+                                            {hasActiveFilters
+                                                ? "No patients match your current search or filter."
+                                                : "No patients registered yet."}
                                         </TableCell>
                                     </TableRow>
                                 ) : (
-                                    patients.map((p) => (
+                                    visiblePatients.map((p) => (
                                         <TableRow key={p.id}>
                                             <TableCell>
                                                 <Badge variant="outline">{p.uhid}</Badge>
                                             </TableCell>
-                                            <TableCell className="font-medium">{p.fullName}</TableCell>
+                                            <TableCell className="font-medium text-slate-900">{p.fullName}</TableCell>
                                             <TableCell>
                                                 {p.age !== null ? `${p.age}y` : "—"} / {p.gender}
                                             </TableCell>
                                             <TableCell>{p.phone}</TableCell>
+                                            <TableCell className="max-w-[220px] truncate" title={p.address}>
+                                                {p.address}
+                                            </TableCell>
                                             <TableCell>
                                                 {p.emergencyContactName} ({p.emergencyContactPhone})
                                             </TableCell>
