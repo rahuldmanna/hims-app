@@ -1,0 +1,485 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import type { Gender, Patient, UserRole } from "@prisma/client";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from "@/components/ui/table";
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog";
+
+interface PatientsManagerProps {
+    initialPatients: Patient[];
+    role: UserRole;
+}
+
+const EMPTY_FORM = {
+    fullName: "",
+    age: "",
+    dateOfBirth: "",
+    gender: "MALE" as Gender,
+    phone: "",
+    email: "",
+    address: "",
+    emergencyContactName: "",
+    emergencyContactPhone: "",
+};
+
+export function PatientsManager({ initialPatients, role }: PatientsManagerProps) {
+    const [patients, setPatients] = useState<Patient[]>(initialPatients);
+    const [form, setForm] = useState(EMPTY_FORM);
+    const [submitting, setSubmitting] = useState(false);
+    const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(
+        null
+    );
+
+    const [editingPatient, setEditingPatient] = useState<Patient | null>(null);
+    const [editForm, setEditForm] = useState({
+        fullName: "",
+        age: "",
+        gender: "MALE" as Gender,
+        phone: "",
+        address: "",
+        emergencyContactName: "",
+        emergencyContactPhone: "",
+    });
+    const [savingEdit, setSavingEdit] = useState(false);
+
+    const canWrite = role === "ADMIN" || role === "RECEPTION";
+    const canDelete = role === "ADMIN";
+
+    async function handleCreate(e: FormEvent<HTMLFormElement>) {
+        e.preventDefault();
+        setFeedback(null);
+        setSubmitting(true);
+
+        try {
+            const res = await fetch("/api/patients", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    fullName: form.fullName,
+                    age: form.age ? Number(form.age) : undefined,
+                    dateOfBirth: form.dateOfBirth || undefined,
+                    gender: form.gender,
+                    phone: form.phone,
+                    email: form.email || undefined,
+                    address: form.address,
+                    emergencyContactName: form.emergencyContactName,
+                    emergencyContactPhone: form.emergencyContactPhone,
+                }),
+            });
+
+            const data = await res.json();
+            if (!res.ok) {
+                setFeedback({ type: "error", text: data.error ?? "Failed to register patient" });
+                setSubmitting(false);
+                return;
+            }
+
+            setPatients((prev) => [data.patient, ...prev]);
+            setForm(EMPTY_FORM);
+            setFeedback({
+                type: "success",
+                text: `Registered ${data.patient.fullName} with UHID ${data.patient.uhid}`,
+            });
+        } catch {
+            setFeedback({ type: "error", text: "Network error while registering patient" });
+        } finally {
+            setSubmitting(false);
+        }
+    }
+
+    function openEdit(patient: Patient) {
+        setEditingPatient(patient);
+        setEditForm({
+            fullName: patient.fullName,
+            age: patient.age !== null ? String(patient.age) : "",
+            gender: patient.gender,
+            phone: patient.phone,
+            address: patient.address,
+            emergencyContactName: patient.emergencyContactName,
+            emergencyContactPhone: patient.emergencyContactPhone,
+        });
+    }
+
+    async function handleUpdate(e: FormEvent<HTMLFormElement>) {
+        e.preventDefault();
+        if (!editingPatient) return;
+        setSavingEdit(true);
+        setFeedback(null);
+
+        try {
+            const res = await fetch(`/api/patients/${editingPatient.id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    fullName: editForm.fullName,
+                    age: editForm.age ? Number(editForm.age) : null,
+                    gender: editForm.gender,
+                    phone: editForm.phone,
+                    address: editForm.address,
+                    emergencyContactName: editForm.emergencyContactName,
+                    emergencyContactPhone: editForm.emergencyContactPhone,
+                }),
+            });
+
+            const data = await res.json();
+            if (!res.ok) {
+                setFeedback({ type: "error", text: data.error ?? "Failed to update patient" });
+                setSavingEdit(false);
+                return;
+            }
+
+            setPatients((prev) =>
+                prev.map((item) => (item.id === editingPatient.id ? data.patient : item))
+            );
+            setEditingPatient(null);
+            setFeedback({ type: "success", text: `Updated record for ${data.patient.uhid}` });
+        } catch {
+            setFeedback({ type: "error", text: "Network error while updating patient" });
+        } finally {
+            setSavingEdit(false);
+        }
+    }
+
+    async function handleDelete(patient: Patient) {
+        setFeedback(null);
+        try {
+            const res = await fetch(`/api/patients/${patient.id}`, { method: "DELETE" });
+            const data = await res.json();
+            if (!res.ok) {
+                setFeedback({ type: "error", text: data.error ?? "Could not delete patient" });
+                return;
+            }
+            setPatients((prev) => prev.filter((item) => item.id !== patient.id));
+            setFeedback({ type: "success", text: `Removed patient ${patient.uhid}` });
+        } catch {
+            setFeedback({ type: "error", text: "Network error while deleting patient" });
+        }
+    }
+
+    return (
+        <div className="space-y-6">
+            <div>
+                <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
+                    Patient Registration & Records
+                </h1>
+                <p className="text-sm text-slate-600">
+                    Register patients with auto-generated UHIDs and maintain demographics and emergency
+                    contacts.
+                </p>
+            </div>
+
+            {feedback && (
+                <div
+                    role="status"
+                    className={`rounded-md border px-4 py-3 text-sm ${feedback.type === "success"
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                        : "border-red-200 bg-red-50 text-red-800"
+                        }`}
+                >
+                    {feedback.text}
+                </div>
+            )}
+
+            {canWrite && (
+                <Card>
+                    <CardHeader>
+                        <CardTitle>New Patient Registration</CardTitle>
+                        <CardDescription>
+                            A unique UHID is generated automatically upon registration.
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <form onSubmit={handleCreate} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                            <div className="space-y-1.5">
+                                <Label htmlFor="fullName">Full Name *</Label>
+                                <Input
+                                    id="fullName"
+                                    required
+                                    value={form.fullName}
+                                    onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+                                    placeholder="Ananya Sharma"
+                                />
+                            </div>
+
+                            <div className="space-y-1.5">
+                                <Label htmlFor="age">Age (years)</Label>
+                                <Input
+                                    id="age"
+                                    type="number"
+                                    min={0}
+                                    max={130}
+                                    value={form.age}
+                                    onChange={(e) => setForm({ ...form, age: e.target.value })}
+                                    placeholder="28"
+                                />
+                            </div>
+
+                            <div className="space-y-1.5">
+                                <Label htmlFor="dateOfBirth">Date of Birth</Label>
+                                <Input
+                                    id="dateOfBirth"
+                                    type="date"
+                                    value={form.dateOfBirth}
+                                    onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })}
+                                />
+                            </div>
+
+                            <div className="space-y-1.5">
+                                <Label htmlFor="gender">Gender *</Label>
+                                <select
+                                    id="gender"
+                                    value={form.gender}
+                                    onChange={(e) => setForm({ ...form, gender: e.target.value as Gender })}
+                                    className="flex h-10 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                                >
+                                    <option value="MALE">Male</option>
+                                    <option value="FEMALE">Female</option>
+                                    <option value="OTHER">Other</option>
+                                </select>
+                            </div>
+
+                            <div className="space-y-1.5">
+                                <Label htmlFor="phone">Phone *</Label>
+                                <Input
+                                    id="phone"
+                                    required
+                                    value={form.phone}
+                                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                                    placeholder="9876543210"
+                                />
+                            </div>
+
+                            <div className="space-y-1.5">
+                                <Label htmlFor="email">Email (Optional)</Label>
+                                <Input
+                                    id="email"
+                                    type="email"
+                                    value={form.email}
+                                    onChange={(e) => setForm({ ...form, email: e.target.value })}
+                                    placeholder="patient@example.com"
+                                />
+                            </div>
+
+                            <div className="space-y-1.5 sm:col-span-2 lg:col-span-3">
+                                <Label htmlFor="address">Address *</Label>
+                                <Input
+                                    id="address"
+                                    required
+                                    value={form.address}
+                                    onChange={(e) => setForm({ ...form, address: e.target.value })}
+                                    placeholder="42MG Road, Varanasi, UP"
+                                />
+                            </div>
+
+                            <div className="space-y-1.5">
+                                <Label htmlFor="emergencyContactName">Emergency Contact Name *</Label>
+                                <Input
+                                    id="emergencyContactName"
+                                    required
+                                    value={form.emergencyContactName}
+                                    onChange={(e) => setForm({ ...form, emergencyContactName: e.target.value })}
+                                    placeholder="Rajesh Sharma"
+                                />
+                            </div>
+
+                            <div className="space-y-1.5">
+                                <Label htmlFor="emergencyContactPhone">Emergency Contact Phone *</Label>
+                                <Input
+                                    id="emergencyContactPhone"
+                                    required
+                                    value={form.emergencyContactPhone}
+                                    onChange={(e) => setForm({ ...form, emergencyContactPhone: e.target.value })}
+                                    placeholder="9876501234"
+                                />
+                            </div>
+
+                            <div className="flex items-end">
+                                <Button type="submit" className="w-full" disabled={submitting}>
+                                    {submitting ? "Registering..." : "Register Patient"}
+                                </Button>
+                            </div>
+                        </form>
+                    </CardContent>
+                </Card>
+            )}
+
+            <Card>
+                <CardHeader>
+                    <CardTitle>Registered Patients ({patients.length})</CardTitle>
+                </CardHeader>
+                <CardContent>
+                    <div className="overflow-x-auto">
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead>UHID</TableHead>
+                                    <TableHead>Name</TableHead>
+                                    <TableHead>Age / Gender</TableHead>
+                                    <TableHead>Phone</TableHead>
+                                    <TableHead>Emergency Contact</TableHead>
+                                    {canWrite && <TableHead className="text-right">Actions</TableHead>}
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {patients.length === 0 ? (
+                                    <TableRow>
+                                        <TableCell colSpan={6} className="text-center text-slate-500">
+                                            No patients registered yet.
+                                        </TableCell>
+                                    </TableRow>
+                                ) : (
+                                    patients.map((p) => (
+                                        <TableRow key={p.id}>
+                                            <TableCell>
+                                                <Badge variant="outline">{p.uhid}</Badge>
+                                            </TableCell>
+                                            <TableCell className="font-medium">{p.fullName}</TableCell>
+                                            <TableCell>
+                                                {p.age !== null ? `${p.age}y` : "—"} / {p.gender}
+                                            </TableCell>
+                                            <TableCell>{p.phone}</TableCell>
+                                            <TableCell>
+                                                {p.emergencyContactName} ({p.emergencyContactPhone})
+                                            </TableCell>
+                                            {canWrite && (
+                                                <TableCell className="space-x-2 text-right">
+                                                    <Button variant="outline" size="sm" onClick={() => openEdit(p)}>
+                                                        Edit
+                                                    </Button>
+                                                    {canDelete && (
+                                                        <Button
+                                                            variant="destructive"
+                                                            size="sm"
+                                                            onClick={() => handleDelete(p)}
+                                                        >
+                                                            Delete
+                                                        </Button>
+                                                    )}
+                                                </TableCell>
+                                            )}
+                                        </TableRow>
+                                    ))
+                                )}
+                            </TableBody>
+                        </Table>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <Dialog open={Boolean(editingPatient)} onOpenChange={(open) => !open && setEditingPatient(null)}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Edit Patient ({editingPatient?.uhid})</DialogTitle>
+                        <DialogDescription>Update patient demographics and contact details.</DialogDescription>
+                    </DialogHeader>
+                    <form onSubmit={handleUpdate} className="space-y-3">
+                        <div className="space-y-1">
+                            <Label htmlFor="edit-fullName">Full Name</Label>
+                            <Input
+                                id="edit-fullName"
+                                required
+                                value={editForm.fullName}
+                                onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
+                            />
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                            <div className="space-y-1">
+                                <Label htmlFor="edit-age">Age</Label>
+                                <Input
+                                    id="edit-age"
+                                    type="number"
+                                    min={0}
+                                    max={130}
+                                    value={editForm.age}
+                                    onChange={(e) => setEditForm({ ...editForm, age: e.target.value })}
+                                />
+                            </div>
+                            <div className="space-y-1">
+                                <Label htmlFor="edit-gender">Gender</Label>
+                                <select
+                                    id="edit-gender"
+                                    value={editForm.gender}
+                                    onChange={(e) => setEditForm({ ...editForm, gender: e.target.value as Gender })}
+                                    className="flex h-10 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                                >
+                                    <option value="MALE">Male</option>
+                                    <option value="FEMALE">Female</option>
+                                    <option value="OTHER">Other</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div className="space-y-1">
+                            <Label htmlFor="edit-phone">Phone</Label>
+                            <Input
+                                id="edit-phone"
+                                required
+                                value={editForm.phone}
+                                onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                            />
+                        </div>
+                        <div className="space-y-1">
+                            <Label htmlFor="edit-address">Address</Label>
+                            <Input
+                                id="edit-address"
+                                required
+                                value={editForm.address}
+                                onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
+                            />
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                            <div className="space-y-1">
+                                <Label htmlFor="edit-ecName">Emergency Name</Label>
+                                <Input
+                                    id="edit-ecName"
+                                    required
+                                    value={editForm.emergencyContactName}
+                                    onChange={(e) =>
+                                        setEditForm({ ...editForm, emergencyContactName: e.target.value })
+                                    }
+                                />
+                            </div>
+                            <div className="space-y-1">
+                                <Label htmlFor="edit-ecPhone">Emergency Phone</Label>
+                                <Input
+                                    id="edit-ecPhone"
+                                    required
+                                    value={editForm.emergencyContactPhone}
+                                    onChange={(e) =>
+                                        setEditForm({ ...editForm, emergencyContactPhone: e.target.value })
+                                    }
+                                />
+                            </div>
+                        </div>
+                        <DialogFooter>
+                            <Button type="button" variant="outline" onClick={() => setEditingPatient(null)}>
+                                Cancel
+                            </Button>
+                            <Button type="submit" disabled={savingEdit}>
+                                {savingEdit ? "Saving..." : "Save Changes"}
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+        </div>
+    );
+}
