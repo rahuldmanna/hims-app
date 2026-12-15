@@ -1,7 +1,14 @@
 "use client";
 
 import { useMemo, useState, type FormEvent } from "react";
-import type { Appointment, AppointmentStatus, Doctor, Patient, UserRole } from "@prisma/client";
+import type {
+    Appointment,
+    AppointmentStatus,
+    Consultation,
+    Doctor,
+    Patient,
+    UserRole,
+} from "@prisma/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -15,11 +22,20 @@ import {
     TableHeader,
     TableRow,
 } from "@/components/ui/table";
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog";
 import { ALLOWED_STATUS_TRANSITIONS } from "@/lib/validators/appointment";
 
 export type AppointmentWithRelations = Appointment & {
     patient: Pick<Patient, "id" | "uhid" | "fullName" | "phone">;
     doctor: Pick<Doctor, "id" | "name" | "department" | "speciality">;
+    consultation?: Consultation | null;
 };
 
 interface AppointmentsManagerProps {
@@ -82,8 +98,20 @@ export function AppointmentsManager({
         null
     );
 
+    // Consultation modal state
+    const [consultTarget, setConsultTarget] = useState<AppointmentWithRelations | null>(null);
+    const [consultForm, setConsultForm] = useState({
+        symptoms: "",
+        diagnosis: "",
+        notes: "",
+        advice: "",
+        prescription: "",
+    });
+    const [savingConsult, setSavingConsult] = useState(false);
+
     const canBook = role === "ADMIN" || role === "RECEPTION";
     const canUpdateStatus = role === "ADMIN" || role === "RECEPTION" || role === "DOCTOR";
+    const canWriteConsultation = role === "ADMIN" || role === "DOCTOR";
 
     function handleDoctorChange(nextDoctorId: string) {
         setDoctorId(nextDoctorId);
@@ -132,7 +160,7 @@ export function AppointmentsManager({
                 return;
             }
 
-            setAppointments((prev) => [...prev, data.appointment]);
+            setAppointments((prev) => [...prev, { ...data.appointment, consultation: null }]);
             setDateTime("");
             setReason("");
             setFeedback({
@@ -164,7 +192,11 @@ export function AppointmentsManager({
             }
 
             setAppointments((prev) =>
-                prev.map((item) => (item.id === appointmentId ? data.appointment : item))
+                prev.map((item) =>
+                    item.id === appointmentId
+                        ? { ...data.appointment, consultation: item.consultation ?? null }
+                        : item
+                )
             );
             setFeedback({
                 type: "success",
@@ -177,15 +209,64 @@ export function AppointmentsManager({
         }
     }
 
+    function openConsultationModal(appt: AppointmentWithRelations) {
+        setConsultTarget(appt);
+        setConsultForm({
+            symptoms: appt.consultation?.symptoms ?? appt.reason,
+            diagnosis: appt.consultation?.diagnosis ?? "",
+            notes: appt.consultation?.notes ?? "",
+            advice: appt.consultation?.advice ?? "",
+            prescription: appt.consultation?.prescription ?? "",
+        });
+    }
+
+    async function handleSaveConsultation(e: FormEvent<HTMLFormElement>) {
+        e.preventDefault();
+        if (!consultTarget) return;
+        setSavingConsult(true);
+        setFeedback(null);
+
+        try {
+            const res = await fetch("/api/consultations", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    appointmentId: consultTarget.id,
+                    ...consultForm,
+                }),
+            });
+
+            const data = await res.json();
+            if (!res.ok) {
+                setFeedback({ type: "error", text: data.error ?? "Failed to save consultation" });
+                setSavingConsult(false);
+                return;
+            }
+
+            setAppointments((prev) =>
+                prev.map((item) => (item.id === consultTarget.id ? data.appointment : item))
+            );
+            setConsultTarget(null);
+            setFeedback({
+                type: "success",
+                text: `Saved consultation and marked ${data.appointment.patient.fullName}'s visit Completed`,
+            });
+        } catch {
+            setFeedback({ type: "error", text: "Network error while saving consultation" });
+        } finally {
+            setSavingConsult(false);
+        }
+    }
+
     return (
         <div className="space-y-6">
             <div>
                 <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-                    Appointments & OPD Management
+                    Appointments & OPD Consultation
                 </h1>
                 <p className="text-sm text-slate-600">
-                    Book outpatient visits, prevent duplicate doctor slots, and manage check-in and visit
-                    status.
+                    Schedule visits, manage check-in flow, and record clinical consultation notes and
+                    prescriptions.
                 </p>
             </div>
 
@@ -298,7 +379,7 @@ export function AppointmentsManager({
                     <div>
                         <CardTitle>Appointment Queue ({visibleAppointments.length})</CardTitle>
                         <CardDescription>
-                            Filter appointments by status or search by patient, UHID, or doctor.
+                            Open any active appointment to record diagnosis, clinical notes, and prescriptions.
                         </CardDescription>
                     </div>
                     <div className="grid gap-3 sm:grid-cols-3">
@@ -334,9 +415,9 @@ export function AppointmentsManager({
                                     <TableHead>Patient</TableHead>
                                     <TableHead>Doctor</TableHead>
                                     <TableHead>Department</TableHead>
-                                    <TableHead>Reason</TableHead>
+                                    <TableHead>Reason / Diagnosis</TableHead>
                                     <TableHead>Status</TableHead>
-                                    {canUpdateStatus && <TableHead className="text-right">Status Actions</TableHead>}
+                                    <TableHead className="text-right">Actions</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
@@ -360,31 +441,43 @@ export function AppointmentsManager({
                                                 </TableCell>
                                                 <TableCell>{appt.doctor.name}</TableCell>
                                                 <TableCell>{appt.department}</TableCell>
-                                                <TableCell>{appt.reason}</TableCell>
+                                                <TableCell>
+                                                    <div>{appt.reason}</div>
+                                                    {appt.consultation && (
+                                                        <div className="mt-0.5 text-xs font-medium text-emerald-700">
+                                                            Dx: {appt.consultation.diagnosis}
+                                                        </div>
+                                                    )}
+                                                </TableCell>
                                                 <TableCell>
                                                     <Badge variant="outline" className={getStatusBadgeClass(appt.status)}>
                                                         {STATUS_LABELS[appt.status]}
                                                     </Badge>
                                                 </TableCell>
-                                                {canUpdateStatus && (
-                                                    <TableCell className="space-x-1.5 text-right whitespace-nowrap">
-                                                        {nextStates.length === 0 ? (
-                                                            <span className="text-xs text-slate-400">Closed</span>
-                                                        ) : (
-                                                            nextStates.map((target) => (
-                                                                <Button
-                                                                    key={target}
-                                                                    variant={target === "CANCELLED" ? "ghost" : "outline"}
-                                                                    size="sm"
-                                                                    disabled={updatingId === appt.id}
-                                                                    onClick={() => handleStatusTransition(appt.id, target)}
-                                                                >
-                                                                    {ACTION_LABELS[target]}
-                                                                </Button>
-                                                            ))
+                                                <TableCell className="space-x-1.5 text-right whitespace-nowrap">
+                                                    {appt.status !== "CANCELLED" &&
+                                                        (canWriteConsultation || appt.consultation) && (
+                                                            <Button
+                                                                variant="secondary"
+                                                                size="sm"
+                                                                onClick={() => openConsultationModal(appt)}
+                                                            >
+                                                                {appt.consultation ? "View / Edit Notes" : "Consult"}
+                                                            </Button>
                                                         )}
-                                                    </TableCell>
-                                                )}
+                                                    {canUpdateStatus &&
+                                                        nextStates.map((target) => (
+                                                            <Button
+                                                                key={target}
+                                                                variant={target === "CANCELLED" ? "ghost" : "outline"}
+                                                                size="sm"
+                                                                disabled={updatingId === appt.id}
+                                                                onClick={() => handleStatusTransition(appt.id, target)}
+                                                            >
+                                                                {ACTION_LABELS[target]}
+                                                            </Button>
+                                                        ))}
+                                                </TableCell>
                                             </TableRow>
                                         );
                                     })
@@ -394,6 +487,98 @@ export function AppointmentsManager({
                     </div>
                 </CardContent>
             </Card>
+
+            {/* Consultation Modal */}
+            <Dialog open={Boolean(consultTarget)} onOpenChange={(open) => !open && setConsultTarget(null)}>
+                <DialogContent className="max-w-xl">
+                    <DialogHeader>
+                        <DialogTitle>
+                            Consultation — {consultTarget?.patient.fullName} ({consultTarget?.patient.uhid})
+                        </DialogTitle>
+                        <DialogDescription>
+                            Attending: {consultTarget?.doctor.name} ({consultTarget?.department}). Saving marks
+                            the appointment as Completed.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <form onSubmit={handleSaveConsultation} className="space-y-3">
+                        <div className="space-y-1">
+                            <Label htmlFor="consult-symptoms">Presenting Symptoms *</Label>
+                            <Input
+                                id="consult-symptoms"
+                                required
+                                disabled={!canWriteConsultation}
+                                value={consultForm.symptoms}
+                                onChange={(e) => setConsultForm({ ...consultForm, symptoms: e.target.value })}
+                                placeholder="Fever (101°F), dry cough, fatigue"
+                            />
+                        </div>
+
+                        <div className="space-y-1">
+                            <Label htmlFor="consult-diagnosis">Diagnosis *</Label>
+                            <Input
+                                id="consult-diagnosis"
+                                required
+                                disabled={!canWriteConsultation}
+                                value={consultForm.diagnosis}
+                                onChange={(e) => setConsultForm({ ...consultForm, diagnosis: e.target.value })}
+                                placeholder="Acute viral upper respiratory infection"
+                            />
+                        </div>
+
+                        <div className="space-y-1">
+                            <Label htmlFor="consult-notes">Clinical Visit Notes</Label>
+                            <textarea
+                                id="consult-notes"
+                                rows={3}
+                                disabled={!canWriteConsultation}
+                                value={consultForm.notes}
+                                onChange={(e) => setConsultForm({ ...consultForm, notes: e.target.value })}
+                                placeholder="Vitals stable, chest clear on auscultation, hydration advised."
+                                className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                            />
+                        </div>
+
+                        <div className="space-y-1">
+                            <Label htmlFor="consult-prescription">Prescription Items *</Label>
+                            <textarea
+                                id="consult-prescription"
+                                rows={3}
+                                required
+                                disabled={!canWriteConsultation}
+                                value={consultForm.prescription}
+                                onChange={(e) =>
+                                    setConsultForm({ ...consultForm, prescription: e.target.value })
+                                }
+                                placeholder={"1. Paracetamol 650mg — 1 tab SOS for fever\n2. Cetirizine 10mg — 1 tab at bedtime x 5 days"}
+                                className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                            />
+                        </div>
+
+                        <div className="space-y-1">
+                            <Label htmlFor="consult-advice">Patient Advice & Follow-up</Label>
+                            <Input
+                                id="consult-advice"
+                                disabled={!canWriteConsultation}
+                                value={consultForm.advice}
+                                onChange={(e) => setConsultForm({ ...consultForm, advice: e.target.value })}
+                                placeholder="Warm fluids, rest, follow up in 3 days if fever persists"
+                            />
+                        </div>
+
+                        <DialogFooter>
+                            <Button type="button" variant="outline" onClick={() => setConsultTarget(null)}>
+                                Close
+                            </Button>
+                            {canWriteConsultation && (
+                                <Button type="submit" disabled={savingConsult}>
+                                    {savingConsult ? "Saving..." : "Save Consultation & Complete"}
+                                </Button>
+                            )}
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }

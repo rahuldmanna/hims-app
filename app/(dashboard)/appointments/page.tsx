@@ -14,6 +14,7 @@ export default async function AppointmentsPage() {
                 doctor: {
                     select: { id: true, name: true, department: true, speciality: true },
                 },
+                consultation: true,
             },
             orderBy: { dateTime: "asc" },
         }),
