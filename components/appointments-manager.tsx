@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import type { Appointment, AppointmentStatus, Doctor, Patient, UserRole } from "@prisma/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,6 +15,7 @@ import {
     TableHeader,
     TableRow,
 } from "@/components/ui/table";
+import { ALLOWED_STATUS_TRANSITIONS } from "@/lib/validators/appointment";
 
 export type AppointmentWithRelations = Appointment & {
     patient: Pick<Patient, "id" | "uhid" | "fullName" | "phone">;
@@ -26,6 +27,37 @@ interface AppointmentsManagerProps {
     patients: Pick<Patient, "id" | "uhid" | "fullName">[];
     doctors: Pick<Doctor, "id" | "name" | "department" | "speciality" | "availability">[];
     role: UserRole;
+}
+
+const STATUS_LABELS: Record<AppointmentStatus, string> = {
+    BOOKED: "Booked",
+    CONFIRMED: "Confirmed",
+    CHECKED_IN: "Checked-in",
+    COMPLETED: "Completed",
+    CANCELLED: "Cancelled",
+};
+
+const ACTION_LABELS: Record<AppointmentStatus, string> = {
+    BOOKED: "Book",
+    CONFIRMED: "Confirm",
+    CHECKED_IN: "Check In",
+    COMPLETED: "Complete",
+    CANCELLED: "Cancel",
+};
+
+function getStatusBadgeClass(status: AppointmentStatus): string {
+    switch (status) {
+        case "BOOKED":
+            return "border-sky-200 bg-sky-50 text-sky-700";
+        case "CONFIRMED":
+            return "border-indigo-200 bg-indigo-50 text-indigo-700";
+        case "CHECKED_IN":
+            return "border-amber-200 bg-amber-50 text-amber-800";
+        case "COMPLETED":
+            return "border-emerald-200 bg-emerald-50 text-emerald-700";
+        case "CANCELLED":
+            return "border-slate-200 bg-slate-100 text-slate-600";
+    }
 }
 
 export function AppointmentsManager({
@@ -42,11 +74,16 @@ export function AppointmentsManager({
     const [dateTime, setDateTime] = useState("");
     const [reason, setReason] = useState("");
     const [submitting, setSubmitting] = useState(false);
+
+    const [statusFilter, setStatusFilter] = useState<"ALL" | AppointmentStatus>("ALL");
+    const [searchQuery, setSearchQuery] = useState("");
+    const [updatingId, setUpdatingId] = useState<string | null>(null);
     const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(
         null
     );
 
     const canBook = role === "ADMIN" || role === "RECEPTION";
+    const canUpdateStatus = role === "ADMIN" || role === "RECEPTION" || role === "DOCTOR";
 
     function handleDoctorChange(nextDoctorId: string) {
         setDoctorId(nextDoctorId);
@@ -55,6 +92,20 @@ export function AppointmentsManager({
             setDepartment(selected.department);
         }
     }
+
+    const visibleAppointments = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        return appointments.filter((appt) => {
+            const matchesStatus = statusFilter === "ALL" || appt.status === statusFilter;
+            const matchesQuery =
+                !q ||
+                appt.patient.fullName.toLowerCase().includes(q) ||
+                appt.patient.uhid.toLowerCase().includes(q) ||
+                appt.doctor.name.toLowerCase().includes(q) ||
+                appt.department.toLowerCase().includes(q);
+            return matchesStatus && matchesQuery;
+        });
+    }, [appointments, statusFilter, searchQuery]);
 
     async function handleSubmit(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
@@ -95,14 +146,46 @@ export function AppointmentsManager({
         }
     }
 
+    async function handleStatusTransition(appointmentId: string, nextStatus: AppointmentStatus) {
+        setFeedback(null);
+        setUpdatingId(appointmentId);
+
+        try {
+            const res = await fetch(`/api/appointments/${appointmentId}/status`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ status: nextStatus }),
+            });
+
+            const data = await res.json();
+            if (!res.ok) {
+                setFeedback({ type: "error", text: data.error ?? "Failed to update appointment status" });
+                return;
+            }
+
+            setAppointments((prev) =>
+                prev.map((item) => (item.id === appointmentId ? data.appointment : item))
+            );
+            setFeedback({
+                type: "success",
+                text: `Updated ${data.appointment.patient.fullName}'s appointment to ${STATUS_LABELS[nextStatus]}`,
+            });
+        } catch {
+            setFeedback({ type: "error", text: "Network error while updating status" });
+        } finally {
+            setUpdatingId(null);
+        }
+    }
+
     return (
         <div className="space-y-6">
             <div>
                 <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-                    Appointments & OPD Booking
+                    Appointments & OPD Management
                 </h1>
                 <p className="text-sm text-slate-600">
-                    Schedule outpatient appointments while preventing duplicate active slots for the same doctor.
+                    Book outpatient visits, prevent duplicate doctor slots, and manage check-in and visit
+                    status.
                 </p>
             </div>
 
@@ -211,9 +294,37 @@ export function AppointmentsManager({
             )}
 
             <Card>
-                <CardHeader>
-                    <CardTitle>Scheduled Appointments ({appointments.length})</CardTitle>
+                <CardHeader className="space-y-4">
+                    <div>
+                        <CardTitle>Appointment Queue ({visibleAppointments.length})</CardTitle>
+                        <CardDescription>
+                            Filter appointments by status or search by patient, UHID, or doctor.
+                        </CardDescription>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                        <Input
+                            aria-label="Search appointments"
+                            className="sm:col-span-2"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            placeholder="Search patient name, UHID, doctor, or department..."
+                        />
+                        <select
+                            aria-label="Filter appointments by status"
+                            value={statusFilter}
+                            onChange={(e) => setStatusFilter(e.target.value as "ALL" | AppointmentStatus)}
+                            className="flex h-10 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                        >
+                            <option value="ALL">All Statuses</option>
+                            <option value="BOOKED">Booked</option>
+                            <option value="CONFIRMED">Confirmed</option>
+                            <option value="CHECKED_IN">Checked-in</option>
+                            <option value="COMPLETED">Completed</option>
+                            <option value="CANCELLED">Cancelled</option>
+                        </select>
+                    </div>
                 </CardHeader>
+
                 <CardContent>
                     <div className="overflow-x-auto">
                         <Table>
@@ -225,33 +336,58 @@ export function AppointmentsManager({
                                     <TableHead>Department</TableHead>
                                     <TableHead>Reason</TableHead>
                                     <TableHead>Status</TableHead>
+                                    {canUpdateStatus && <TableHead className="text-right">Status Actions</TableHead>}
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {appointments.length === 0 ? (
+                                {visibleAppointments.length === 0 ? (
                                     <TableRow>
-                                        <TableCell colSpan={6} className="py-8 text-center text-slate-500">
-                                            No appointments scheduled yet.
+                                        <TableCell colSpan={7} className="py-8 text-center text-slate-500">
+                                            No appointments match the current filter.
                                         </TableCell>
                                     </TableRow>
                                 ) : (
-                                    appointments.map((appt) => (
-                                        <TableRow key={appt.id}>
-                                            <TableCell className="whitespace-nowrap">
-                                                {new Date(appt.dateTime).toLocaleString()}
-                                            </TableCell>
-                                            <TableCell className="font-medium">
-                                                {appt.patient.fullName}{" "}
-                                                <span className="text-xs text-slate-500">({appt.patient.uhid})</span>
-                                            </TableCell>
-                                            <TableCell>{appt.doctor.name}</TableCell>
-                                            <TableCell>{appt.department}</TableCell>
-                                            <TableCell>{appt.reason}</TableCell>
-                                            <TableCell>
-                                                <Badge variant="outline">{appt.status as AppointmentStatus}</Badge>
-                                            </TableCell>
-                                        </TableRow>
-                                    ))
+                                    visibleAppointments.map((appt) => {
+                                        const nextStates = ALLOWED_STATUS_TRANSITIONS[appt.status];
+                                        return (
+                                            <TableRow key={appt.id}>
+                                                <TableCell className="whitespace-nowrap">
+                                                    {new Date(appt.dateTime).toLocaleString()}
+                                                </TableCell>
+                                                <TableCell className="font-medium">
+                                                    {appt.patient.fullName}{" "}
+                                                    <span className="text-xs text-slate-500">({appt.patient.uhid})</span>
+                                                </TableCell>
+                                                <TableCell>{appt.doctor.name}</TableCell>
+                                                <TableCell>{appt.department}</TableCell>
+                                                <TableCell>{appt.reason}</TableCell>
+                                                <TableCell>
+                                                    <Badge variant="outline" className={getStatusBadgeClass(appt.status)}>
+                                                        {STATUS_LABELS[appt.status]}
+                                                    </Badge>
+                                                </TableCell>
+                                                {canUpdateStatus && (
+                                                    <TableCell className="space-x-1.5 text-right whitespace-nowrap">
+                                                        {nextStates.length === 0 ? (
+                                                            <span className="text-xs text-slate-400">Closed</span>
+                                                        ) : (
+                                                            nextStates.map((target) => (
+                                                                <Button
+                                                                    key={target}
+                                                                    variant={target === "CANCELLED" ? "ghost" : "outline"}
+                                                                    size="sm"
+                                                                    disabled={updatingId === appt.id}
+                                                                    onClick={() => handleStatusTransition(appt.id, target)}
+                                                                >
+                                                                    {ACTION_LABELS[target]}
+                                                                </Button>
+                                                            ))
+                                                        )}
+                                                    </TableCell>
+                                                )}
+                                            </TableRow>
+                                        );
+                                    })
                                 )}
                             </TableBody>
                         </Table>
