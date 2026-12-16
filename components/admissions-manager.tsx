@@ -7,6 +7,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { EmptyState, focusElementById } from "@/components/empty-state";
+import { createAdmissionSchema } from "@/lib/validators/admission";
 import {
     Table,
     TableBody,
@@ -71,6 +73,13 @@ export function AdmissionsManager({
         return patients.filter((p) => !activePatientIds.has(p.id));
     }, [patients, activePatientIds]);
 
+    const hasActiveFilters = searchQuery.trim().length > 0 || statusFilter !== "ALL";
+
+    function clearFilters() {
+        setSearchQuery("");
+        setStatusFilter("ALL");
+    }
+
     const visibleAdmissions = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
         return admissions.filter((item) => {
@@ -97,20 +106,36 @@ export function AdmissionsManager({
     async function handleSubmit(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
         setFeedback(null);
+
+        const parsed = createAdmissionSchema.safeParse({
+            patientId,
+            doctorId,
+            bedId,
+            department,
+            reason,
+            admittedAt,
+        });
+
+        if (!parsed.success) {
+            setFeedback({
+                type: "error",
+                text: parsed.error.issues[0]?.message ?? "Please fill in all required admission fields",
+            });
+            return;
+        }
+
+        if (parsed.data.admittedAt && Number.isNaN(new Date(parsed.data.admittedAt).getTime())) {
+            setFeedback({ type: "error", text: "Invalid admission date and time" });
+            return;
+        }
+
         setSubmitting(true);
 
         try {
             const res = await fetch("/api/admissions", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    patientId,
-                    doctorId,
-                    bedId,
-                    department,
-                    reason,
-                    admittedAt: admittedAt || undefined,
-                }),
+                body: JSON.stringify(parsed.data),
             });
 
             const data = await res.json();
@@ -156,7 +181,7 @@ export function AdmissionsManager({
 
             {feedback && (
                 <div
-                    role="status"
+                    role={feedback.type === "error" ? "alert" : "status"}
                     className={`rounded-md border px-4 py-3 text-sm ${feedback.type === "success"
                             ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                             : "border-red-200 bg-red-50 text-red-800"
@@ -175,7 +200,7 @@ export function AdmissionsManager({
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
-                        <form onSubmit={handleSubmit} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        <form noValidate onSubmit={handleSubmit} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                             <div className="space-y-1.5">
                                 <Label htmlFor="adm-patient">Patient *</Label>
                                 <select
@@ -328,8 +353,44 @@ export function AdmissionsManager({
                             <TableBody>
                                 {visibleAdmissions.length === 0 ? (
                                     <TableRow>
-                                        <TableCell colSpan={6} className="py-8 text-center text-slate-500">
-                                            No admission records match the current filter.
+                                        <TableCell colSpan={6}>
+                                            {admissions.length > 0 && hasActiveFilters ? (
+                                                <EmptyState
+                                                    message="No admission records match your current search or status filter."
+                                                    description="Clear your search or switch the filter to All Admissions to view discharged stays."
+                                                    actionLabel="Reset filters"
+                                                    onAction={clearFilters}
+                                                />
+                                            ) : eligiblePatients.length === 0 ? (
+                                                <EmptyState
+                                                    message="No IPD admissions recorded yet."
+                                                    description="Register a patient first before creating an inpatient admission."
+                                                    actionLabel="Go to Patients"
+                                                    actionHref="/patients"
+                                                />
+                                            ) : availableBeds.length === 0 ? (
+                                                <EmptyState
+                                                    message="No IPD admissions recorded yet."
+                                                    description="Create a ward and add an available bed before admitting an inpatient."
+                                                    actionLabel="Manage Wards & Beds"
+                                                    actionHref="/beds"
+                                                />
+                                            ) : (
+                                                <EmptyState
+                                                    message="No IPD admissions recorded yet."
+                                                    description={
+                                                        canAdmit
+                                                            ? "Use the New IPD Admission form above to admit a patient and allocate a bed."
+                                                            : "Inpatient admissions will appear here once recorded by clinical or reception staff."
+                                                    }
+                                                    actionLabel={canAdmit ? "Admit first patient" : undefined}
+                                                    onAction={
+                                                        canAdmit
+                                                            ? () => focusElementById("adm-patient")
+                                                            : undefined
+                                                    }
+                                                />
+                                            )}
                                         </TableCell>
                                     </TableRow>
                                 ) : (

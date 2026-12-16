@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { handleApiError, parseJsonBody } from "@/lib/api-error";
 import { requireRouteRole } from "@/lib/require-role";
 import { updateBedStatusSchema } from "@/lib/validators/bed";
 
@@ -14,8 +15,9 @@ export async function PATCH(
 
     try {
         const { id } = await context.params;
-        const body = await req.json();
-        const parsed = updateBedStatusSchema.safeParse(body);
+        const bodyResult = await parseJsonBody(req);
+        if (!bodyResult.ok) return bodyResult.response;
+        const parsed = updateBedStatusSchema.safeParse(bodyResult.data);
 
         if (!parsed.success) {
             return NextResponse.json(
@@ -77,7 +79,6 @@ export async function PATCH(
 
         return NextResponse.json({ bed: updated });
     } catch (err) {
-        console.error("PATCH /api/beds/[id]/status error:", err);
-        return NextResponse.json({ error: "Failed to update bed status" }, { status: 500 });
+        return handleApiError(err, "Failed to update bed status", "PATCH /api/beds/[id]/status");
     }
 }

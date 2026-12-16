@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { handleApiError, parseJsonBody } from "@/lib/api-error";
 import { requireRouteRole } from "@/lib/require-role";
 import { createPatientSchema } from "@/lib/validators/patient";
 import { generateNextUhid } from "@/lib/uhid";
@@ -30,8 +31,7 @@ export async function GET(req: Request) {
 
         return NextResponse.json({ patients });
     } catch (err) {
-        console.error("GET /api/patients error:", err);
-        return NextResponse.json({ error: "Failed to load patients" }, { status: 500 });
+        return handleApiError(err, "Failed to load patients", "GET /api/patients");
     }
 }
 
@@ -40,8 +40,9 @@ export async function POST(req: Request) {
     if (!guard.ok) return guard.response;
 
     try {
-        const body = await req.json();
-        const parsed = createPatientSchema.safeParse(body);
+        const bodyResult = await parseJsonBody(req);
+        if (!bodyResult.ok) return bodyResult.response;
+        const parsed = createPatientSchema.safeParse(bodyResult.data);
 
         if (!parsed.success) {
             return NextResponse.json(
@@ -83,7 +84,6 @@ export async function POST(req: Request) {
 
         return NextResponse.json({ patient }, { status: 201 });
     } catch (err) {
-        console.error("POST /api/patients error:", err);
-        return NextResponse.json({ error: "Failed to create patient" }, { status: 500 });
+        return handleApiError(err, "Failed to create patient", "POST /api/patients");
     }
 }

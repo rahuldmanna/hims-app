@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { handleApiError, parseJsonBody } from "@/lib/api-error";
 import { requireRouteRole } from "@/lib/require-role";
 import { createAppointmentSchema } from "@/lib/validators/appointment";
 
@@ -35,8 +36,7 @@ export async function GET() {
 
         return NextResponse.json({ appointments });
     } catch (err) {
-        console.error("GET /api/appointments error:", err);
-        return NextResponse.json({ error: "Failed to load appointments" }, { status: 500 });
+        return handleApiError(err, "Failed to load appointments", "GET /api/appointments");
     }
 }
 
@@ -45,8 +45,9 @@ export async function POST(req: Request) {
     if (!guard.ok) return guard.response;
 
     try {
-        const body = await req.json();
-        const parsed = createAppointmentSchema.safeParse(body);
+        const bodyResult = await parseJsonBody(req);
+        if (!bodyResult.ok) return bodyResult.response;
+        const parsed = createAppointmentSchema.safeParse(bodyResult.data);
 
         if (!parsed.success) {
             return NextResponse.json(
@@ -135,7 +136,6 @@ export async function POST(req: Request) {
 
         return NextResponse.json({ appointment: result.appointment }, { status: 201 });
     } catch (err) {
-        console.error("POST /api/appointments error:", err);
-        return NextResponse.json({ error: "Failed to book appointment" }, { status: 500 });
+        return handleApiError(err, "Failed to book appointment", "POST /api/appointments");
     }
 }

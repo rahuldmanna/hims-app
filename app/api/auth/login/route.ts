@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { handleApiError, parseJsonBody } from "@/lib/api-error";
 import { loginSchema } from "@/lib/validators/auth";
 import {
     createSessionToken,
@@ -10,8 +11,9 @@ import {
 
 export async function POST(req: Request) {
     try {
-        const body = await req.json();
-        const parsed = loginSchema.safeParse(body);
+        const bodyResult = await parseJsonBody(req);
+        if (!bodyResult.ok) return bodyResult.response;
+        const parsed = loginSchema.safeParse(bodyResult.data);
 
         if (!parsed.success) {
             return NextResponse.json(
@@ -61,7 +63,6 @@ export async function POST(req: Request) {
         response.cookies.set(SESSION_COOKIE_NAME, token, getSessionCookieOptions());
         return response;
     } catch (err) {
-        console.error("Login error:", err);
-        return NextResponse.json({ error: "Authentication failed" }, { status: 500 });
+        return handleApiError(err, "Authentication failed", "POST /api/auth/login");
     }
 }

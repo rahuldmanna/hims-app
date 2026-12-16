@@ -7,6 +7,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { EmptyState, focusElementById } from "@/components/empty-state";
+import { createDoctorSchema } from "@/lib/validators/doctor";
 import {
     Table,
     TableBody,
@@ -56,6 +58,7 @@ export function DoctorsManager({ initialDoctors, role }: DoctorsManagerProps) {
         active: true,
     });
     const [savingEdit, setSavingEdit] = useState(false);
+    const [editError, setEditError] = useState<string | null>(null);
 
     const canManage = role === "ADMIN" || role === "RECEPTION";
 
@@ -63,6 +66,13 @@ export function DoctorsManager({ initialDoctors, role }: DoctorsManagerProps) {
         const unique = new Set(doctors.map((d) => d.department).filter(Boolean));
         return Array.from(unique).sort();
     }, [doctors]);
+
+    const hasActiveFilters = searchQuery.trim().length > 0 || departmentFilter !== "ALL";
+
+    function clearFilters() {
+        setSearchQuery("");
+        setDepartmentFilter("ALL");
+    }
 
     const visibleDoctors = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
@@ -81,13 +91,23 @@ export function DoctorsManager({ initialDoctors, role }: DoctorsManagerProps) {
     async function handleCreate(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
         setFeedback(null);
+
+        const parsed = createDoctorSchema.safeParse(form);
+        if (!parsed.success) {
+            setFeedback({
+                type: "error",
+                text: parsed.error.issues[0]?.message ?? "Please fill in all required doctor fields",
+            });
+            return;
+        }
+
         setSubmitting(true);
 
         try {
             const res = await fetch("/api/doctors", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(form),
+                body: JSON.stringify(parsed.data),
             });
 
             const data = await res.json();
@@ -108,6 +128,7 @@ export function DoctorsManager({ initialDoctors, role }: DoctorsManagerProps) {
     }
 
     function openEdit(doc: Doctor) {
+        setEditError(null);
         setEditingDoctor(doc);
         setEditForm({
             name: doc.name,
@@ -121,19 +142,29 @@ export function DoctorsManager({ initialDoctors, role }: DoctorsManagerProps) {
     async function handleUpdate(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
         if (!editingDoctor) return;
-        setSavingEdit(true);
+        setEditError(null);
         setFeedback(null);
+
+        const parsed = createDoctorSchema.safeParse(editForm);
+        if (!parsed.success) {
+            setEditError(
+                parsed.error.issues[0]?.message ?? "Please fill in all required doctor fields"
+            );
+            return;
+        }
+
+        setSavingEdit(true);
 
         try {
             const res = await fetch(`/api/doctors/${editingDoctor.id}`, {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(editForm),
+                body: JSON.stringify({ ...parsed.data, active: editForm.active }),
             });
 
             const data = await res.json();
             if (!res.ok) {
-                setFeedback({ type: "error", text: data.error ?? "Failed to update doctor" });
+                setEditError(data.error ?? "Failed to update doctor");
                 setSavingEdit(false);
                 return;
             }
@@ -144,7 +175,7 @@ export function DoctorsManager({ initialDoctors, role }: DoctorsManagerProps) {
             setEditingDoctor(null);
             setFeedback({ type: "success", text: `Updated profile for ${data.doctor.name}` });
         } catch {
-            setFeedback({ type: "error", text: "Network error while updating doctor" });
+            setEditError("Network error while updating doctor");
         } finally {
             setSavingEdit(false);
         }
@@ -188,7 +219,7 @@ export function DoctorsManager({ initialDoctors, role }: DoctorsManagerProps) {
 
             {feedback && (
                 <div
-                    role="status"
+                    role={feedback.type === "error" ? "alert" : "status"}
                     className={`rounded-md border px-4 py-3 text-sm ${feedback.type === "success"
                         ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                         : "border-red-200 bg-red-50 text-red-800"
@@ -207,7 +238,7 @@ export function DoctorsManager({ initialDoctors, role }: DoctorsManagerProps) {
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
-                        <form onSubmit={handleCreate} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                        <form noValidate onSubmit={handleCreate} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                             <div className="space-y-1.5">
                                 <Label htmlFor="doc-name">Doctor Name *</Label>
                                 <Input
@@ -308,8 +339,30 @@ export function DoctorsManager({ initialDoctors, role }: DoctorsManagerProps) {
                             <TableBody>
                                 {visibleDoctors.length === 0 ? (
                                     <TableRow>
-                                        <TableCell colSpan={6} className="py-8 text-center text-slate-500">
-                                            No doctors match the current criteria.
+                                        <TableCell colSpan={canManage ? 6 : 5}>
+                                            {hasActiveFilters ? (
+                                                <EmptyState
+                                                    message="No doctors match your current search or department filter."
+                                                    description="Clear the search query or switch back to All Departments."
+                                                    actionLabel="Reset filters"
+                                                    onAction={clearFilters}
+                                                />
+                                            ) : (
+                                                <EmptyState
+                                                    message="No doctor profiles added yet."
+                                                    description={
+                                                        canManage
+                                                            ? "Add a doctor profile above with department, speciality, and availability schedule."
+                                                            : "Doctor profiles added by administration or reception will appear here."
+                                                    }
+                                                    actionLabel={canManage ? "Add first doctor" : undefined}
+                                                    onAction={
+                                                        canManage
+                                                            ? () => focusElementById("doc-name")
+                                                            : undefined
+                                                    }
+                                                />
+                                            )}
                                         </TableCell>
                                     </TableRow>
                                 ) : (
@@ -343,13 +396,29 @@ export function DoctorsManager({ initialDoctors, role }: DoctorsManagerProps) {
                 </CardContent>
             </Card>
 
-            <Dialog open={Boolean(editingDoctor)} onOpenChange={(open) => !open && setEditingDoctor(null)}>
+            <Dialog
+                open={Boolean(editingDoctor)}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setEditingDoctor(null);
+                        setEditError(null);
+                    }
+                }}
+            >
                 <DialogContent>
                     <DialogHeader>
                         <DialogTitle>Edit Doctor Profile</DialogTitle>
                         <DialogDescription>Update department, speciality, and availability.</DialogDescription>
                     </DialogHeader>
-                    <form onSubmit={handleUpdate} className="space-y-3">
+                    <form noValidate onSubmit={handleUpdate} className="space-y-3">
+                        {editError && (
+                            <div
+                                role="alert"
+                                className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+                            >
+                                {editError}
+                            </div>
+                        )}
                         <div className="space-y-1">
                             <Label htmlFor="edit-doc-name">Name</Label>
                             <Input

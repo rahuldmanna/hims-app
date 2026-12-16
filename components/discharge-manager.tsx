@@ -17,6 +17,8 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { formatPaise } from "@/lib/billing";
+import { EmptyState, focusElementById } from "@/components/empty-state";
+import { createDischargeSchema } from "@/lib/validators/discharge";
 
 export type ActiveAdmissionForDischarge = Admission & {
     patient: Pick<Patient, "id" | "uhid" | "fullName" | "phone"> & {
@@ -101,25 +103,39 @@ export function DischargeManager({
         e.preventDefault();
         if (!selectedAdmission) return;
         setFeedback(null);
+
+        const parsed = createDischargeSchema.safeParse({
+            admissionId: selectedAdmission.id,
+            dischargeAt: form.dischargeAt,
+            diagnosis: form.diagnosis,
+            summary: form.summary,
+            advice: form.advice,
+            followUp: form.followUp,
+            adminOverride: hasPendingBalance && isAdmin ? form.adminOverride : false,
+            overrideReason:
+                hasPendingBalance && isAdmin && form.adminOverride ? form.overrideReason : "",
+        });
+
+        if (!parsed.success) {
+            setFeedback({
+                type: "error",
+                text: parsed.error.issues[0]?.message ?? "Please fill in all required discharge fields",
+            });
+            return;
+        }
+
+        if (parsed.data.dischargeAt && Number.isNaN(new Date(parsed.data.dischargeAt).getTime())) {
+            setFeedback({ type: "error", text: "Invalid discharge date and time" });
+            return;
+        }
+
         setSubmitting(true);
 
         try {
             const res = await fetch("/api/discharge", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    admissionId: selectedAdmission.id,
-                    dischargeAt: form.dischargeAt || undefined,
-                    diagnosis: form.diagnosis,
-                    summary: form.summary,
-                    advice: form.advice,
-                    followUp: form.followUp || undefined,
-                    adminOverride: hasPendingBalance && isAdmin ? form.adminOverride : false,
-                    overrideReason:
-                        hasPendingBalance && isAdmin && form.adminOverride
-                            ? form.overrideReason
-                            : undefined,
-                }),
+                body: JSON.stringify(parsed.data),
             });
 
             const data = await res.json();
@@ -167,7 +183,7 @@ export function DischargeManager({
 
             {feedback && (
                 <div
-                    role="status"
+                    role={feedback.type === "error" ? "alert" : "status"}
                     className={`rounded-md border px-4 py-3 text-sm ${feedback.type === "success"
                         ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                         : "border-red-200 bg-red-50 text-red-800"
@@ -187,9 +203,13 @@ export function DischargeManager({
                     </CardHeader>
                     <CardContent className="space-y-6">
                         {activeAdmissions.length === 0 ? (
-                            <p className="text-sm text-slate-500">
-                                There are currently no active admitted inpatients awaiting discharge.
-                            </p>
+                            <EmptyState
+                                message="No active inpatients awaiting discharge."
+                                description="Admit a patient to an available ward bed first before initiating IPD discharge."
+                                actionLabel="Go to IPD Admissions"
+                                actionHref="/admissions"
+                                className="py-4"
+                            />
                         ) : (
                             <>
                                 <div className="grid gap-4 lg:grid-cols-2">
@@ -265,7 +285,7 @@ export function DischargeManager({
                                     )}
                                 </div>
 
-                                <form onSubmit={handleDischarge} className="grid gap-4 sm:grid-cols-2">
+                                <form noValidate onSubmit={handleDischarge} className="grid gap-4 sm:grid-cols-2">
                                     <div className="space-y-1.5">
                                         <Label htmlFor="discharge-diagnosis">Final Diagnosis *</Label>
                                         <Input
@@ -389,8 +409,22 @@ export function DischargeManager({
                             <TableBody>
                                 {discharges.length === 0 ? (
                                     <TableRow>
-                                        <TableCell colSpan={6} className="py-8 text-center text-slate-500">
-                                            No patients discharged yet.
+                                        <TableCell colSpan={6}>
+                                            {activeAdmissions.length > 0 && canDischarge ? (
+                                                <EmptyState
+                                                    message="No patients discharged yet."
+                                                    description="Select an active inpatient above and complete the discharge summary to release their bed."
+                                                    actionLabel="Go to discharge form"
+                                                    onAction={() => focusElementById("discharge-diagnosis")}
+                                                />
+                                            ) : (
+                                                <EmptyState
+                                                    message="No patients discharged yet."
+                                                    description="Completed IPD discharges and released beds will appear here once an inpatient stay is finalized."
+                                                    actionLabel="View IPD Admissions"
+                                                    actionHref="/admissions"
+                                                />
+                                            )}
                                         </TableCell>
                                     </TableRow>
                                 ) : (

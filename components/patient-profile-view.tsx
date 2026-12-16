@@ -26,6 +26,7 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { formatPaise } from "@/lib/billing";
+import { EmptyState } from "@/components/empty-state";
 
 export type PatientProfileData = Patient & {
     appointments: Array<
@@ -230,8 +231,14 @@ export function PatientProfileView({ patient }: PatientProfileViewProps) {
                             <TableBody>
                                 {patient.appointments.length === 0 ? (
                                     <TableRow>
-                                        <TableCell colSpan={5} className="py-6 text-center text-slate-500">
-                                            No appointments recorded for this patient.
+                                        <TableCell colSpan={5}>
+                                            <EmptyState
+                                                message="No appointments recorded for this patient yet."
+                                                description="Schedule an OPD visit to record symptoms, diagnosis, and prescriptions."
+                                                actionLabel="Book Appointment"
+                                                actionHref="/appointments"
+                                                className="py-6"
+                                            />
                                         </TableCell>
                                     </TableRow>
                                 ) : (
@@ -292,8 +299,14 @@ export function PatientProfileView({ patient }: PatientProfileViewProps) {
                             <TableBody>
                                 {patient.admissions.length === 0 ? (
                                     <TableRow>
-                                        <TableCell colSpan={5} className="py-6 text-center text-slate-500">
-                                            No IPD admissions for this patient.
+                                        <TableCell colSpan={5}>
+                                            <EmptyState
+                                                message="No IPD admissions recorded for this patient yet."
+                                                description="Admit this patient to an available ward bed when inpatient care is needed."
+                                                actionLabel="Go to IPD Admissions"
+                                                actionHref="/admissions"
+                                                className="py-6"
+                                            />
                                         </TableCell>
                                     </TableRow>
                                 ) : (
@@ -341,9 +354,13 @@ export function PatientProfileView({ patient }: PatientProfileViewProps) {
                 </CardHeader>
                 <CardContent className="space-y-4">
                     {patient.bills.length === 0 ? (
-                        <p className="py-4 text-center text-sm text-slate-500">
-                            No bills generated for this patient.
-                        </p>
+                        <EmptyState
+                            message="No bills generated for this patient yet."
+                            description="Open a billing ledger to add charges and record payments for this patient."
+                            actionLabel="Go to Billing"
+                            actionHref="/billing"
+                            className="py-4"
+                        />
                     ) : (
                         patient.bills.map((bill) => (
                             <div key={bill.id} className="rounded-lg border p-4 space-y-3">

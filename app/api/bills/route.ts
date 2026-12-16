@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { handleApiError, parseJsonBody } from "@/lib/api-error";
 import { requireRouteRole } from "@/lib/require-role";
 import { createBillSchema } from "@/lib/validators/billing";
 import { recalculateBillInTx } from "@/lib/billing";
@@ -37,8 +38,7 @@ export async function GET() {
 
         return NextResponse.json({ bills });
     } catch (err) {
-        console.error("GET /api/bills error:", err);
-        return NextResponse.json({ error: "Failed to load bills" }, { status: 500 });
+        return handleApiError(err, "Failed to load bills", "GET /api/bills");
     }
 }
 
@@ -47,8 +47,9 @@ export async function POST(req: Request) {
     if (!guard.ok) return guard.response;
 
     try {
-        const body = await req.json();
-        const parsed = createBillSchema.safeParse(body);
+        const bodyResult = await parseJsonBody(req);
+        if (!bodyResult.ok) return bodyResult.response;
+        const parsed = createBillSchema.safeParse(bodyResult.data);
 
         if (!parsed.success) {
             return NextResponse.json(
@@ -98,7 +99,6 @@ export async function POST(req: Request) {
                 { status: 400 }
             );
         }
-        console.error("POST /api/bills error:", err);
-        return NextResponse.json({ error: "Failed to create bill" }, { status: 500 });
+        return handleApiError(err, "Failed to create bill", "POST /api/bills");
     }
 }

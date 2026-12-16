@@ -7,6 +7,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { EmptyState, focusElementById } from "@/components/empty-state";
+import { createBedSchema, createWardSchema } from "@/lib/validators/bed";
 import {
     Table,
     TableBody,
@@ -81,6 +83,13 @@ export function BedsManager({ initialWards, initialBeds, role }: BedsManagerProp
         };
     }, [beds]);
 
+    const hasActiveFilters = wardFilter !== "ALL" || statusFilter !== "ALL";
+
+    function clearFilters() {
+        setWardFilter("ALL");
+        setStatusFilter("ALL");
+    }
+
     const visibleBeds = useMemo(() => {
         return beds.filter((b) => {
             const matchesWard = wardFilter === "ALL" || b.wardId === wardFilter;
@@ -92,13 +101,23 @@ export function BedsManager({ initialWards, initialBeds, role }: BedsManagerProp
     async function handleCreateWard(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
         setFeedback(null);
+
+        const parsed = createWardSchema.safeParse(wardForm);
+        if (!parsed.success) {
+            setFeedback({
+                type: "error",
+                text: parsed.error.issues[0]?.message ?? "Please fill in all required ward fields",
+            });
+            return;
+        }
+
         setCreatingWard(true);
 
         try {
             const res = await fetch("/api/wards", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(wardForm),
+                body: JSON.stringify(parsed.data),
             });
 
             const data = await res.json();
@@ -125,13 +144,23 @@ export function BedsManager({ initialWards, initialBeds, role }: BedsManagerProp
     async function handleCreateBed(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
         setFeedback(null);
+
+        const parsed = createBedSchema.safeParse(bedForm);
+        if (!parsed.success) {
+            setFeedback({
+                type: "error",
+                text: parsed.error.issues[0]?.message ?? "Please fill in all required bed fields",
+            });
+            return;
+        }
+
         setCreatingBed(true);
 
         try {
             const res = await fetch("/api/beds", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(bedForm),
+                body: JSON.stringify(parsed.data),
             });
 
             const data = await res.json();
@@ -225,7 +254,7 @@ export function BedsManager({ initialWards, initialBeds, role }: BedsManagerProp
 
             {feedback && (
                 <div
-                    role="status"
+                    role={feedback.type === "error" ? "alert" : "status"}
                     className={`rounded-md border px-4 py-3 text-sm ${feedback.type === "success"
                             ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                             : "border-red-200 bg-red-50 text-red-800"
@@ -244,7 +273,7 @@ export function BedsManager({ initialWards, initialBeds, role }: BedsManagerProp
                                 <CardDescription>Add a new inpatient ward or wing.</CardDescription>
                             </CardHeader>
                             <CardContent>
-                                <form onSubmit={handleCreateWard} className="space-y-3">
+                                <form noValidate onSubmit={handleCreateWard} className="space-y-3">
                                     <div className="space-y-1.5">
                                         <Label htmlFor="ward-name">Ward Name *</Label>
                                         <Input
@@ -291,7 +320,7 @@ export function BedsManager({ initialWards, initialBeds, role }: BedsManagerProp
                                 <CardDescription>Register a bed inside an existing ward.</CardDescription>
                             </CardHeader>
                             <CardContent>
-                                <form onSubmit={handleCreateBed} className="space-y-3">
+                                <form noValidate onSubmit={handleCreateBed} className="space-y-3">
                                     <div className="space-y-1.5">
                                         <Label htmlFor="bed-ward">Ward *</Label>
                                         <select
@@ -411,8 +440,45 @@ export function BedsManager({ initialWards, initialBeds, role }: BedsManagerProp
                             <TableBody>
                                 {visibleBeds.length === 0 ? (
                                     <TableRow>
-                                        <TableCell colSpan={6} className="py-8 text-center text-slate-500">
-                                            No beds match the selected filters.
+                                        <TableCell colSpan={canManageBeds ? 6 : 5}>
+                                            {hasActiveFilters ? (
+                                                <EmptyState
+                                                    message="No beds match the selected ward or status filter."
+                                                    description="Clear the ward or status filters to inspect all hospital beds."
+                                                    actionLabel="Reset filters"
+                                                    onAction={clearFilters}
+                                                />
+                                            ) : wards.length === 0 ? (
+                                                <EmptyState
+                                                    message="No wards or beds created yet."
+                                                    description={
+                                                        canCreateWard
+                                                            ? "Create a ward first using the Create Ward form above, then add beds to it."
+                                                            : "An administrator must create a ward before beds can be added."
+                                                    }
+                                                    actionLabel={canCreateWard ? "Create first ward" : undefined}
+                                                    onAction={
+                                                        canCreateWard
+                                                            ? () => focusElementById("ward-name")
+                                                            : undefined
+                                                    }
+                                                />
+                                            ) : (
+                                                <EmptyState
+                                                    message="No beds added yet."
+                                                    description={
+                                                        canManageBeds
+                                                            ? "Use the Add Bed form above to register beds inside an existing ward."
+                                                            : "Hospital beds will appear here once registered by reception or admin."
+                                                    }
+                                                    actionLabel={canManageBeds ? "Add first bed" : undefined}
+                                                    onAction={
+                                                        canManageBeds
+                                                            ? () => focusElementById("bed-number")
+                                                            : undefined
+                                                    }
+                                                />
+                                            )}
                                         </TableCell>
                                     </TableRow>
                                 ) : (

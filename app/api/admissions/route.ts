@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { AdmissionStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { handleApiError, parseJsonBody } from "@/lib/api-error";
 import { requireRouteRole } from "@/lib/require-role";
 import { createAdmissionSchema } from "@/lib/validators/admission";
 
@@ -56,8 +57,7 @@ export async function GET(req: Request) {
 
         return NextResponse.json({ admissions });
     } catch (err) {
-        console.error("GET /api/admissions error:", err);
-        return NextResponse.json({ error: "Failed to load admissions" }, { status: 500 });
+        return handleApiError(err, "Failed to load admissions", "GET /api/admissions");
     }
 }
 
@@ -66,8 +66,9 @@ export async function POST(req: Request) {
     if (!guard.ok) return guard.response;
 
     try {
-        const body = await req.json();
-        const parsed = createAdmissionSchema.safeParse(body);
+        const bodyResult = await parseJsonBody(req);
+        if (!bodyResult.ok) return bodyResult.response;
+        const parsed = createAdmissionSchema.safeParse(bodyResult.data);
 
         if (!parsed.success) {
             return NextResponse.json(
@@ -169,7 +170,6 @@ export async function POST(req: Request) {
         if (err instanceof AdmissionConflictError) {
             return NextResponse.json({ error: err.message }, { status: err.statusCode });
         }
-        console.error("POST /api/admissions error:", err);
-        return NextResponse.json({ error: "Failed to create IPD admission" }, { status: 500 });
+        return handleApiError(err, "Failed to create IPD admission", "POST /api/admissions");
     }
 }

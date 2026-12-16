@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { handleApiError, parseJsonBody } from "@/lib/api-error";
 import { requireRouteRole } from "@/lib/require-role";
 import { updateDoctorSchema } from "@/lib/validators/doctor";
 
@@ -15,8 +16,9 @@ export async function PATCH(
 
     try {
         const { id } = await context.params;
-        const body = await req.json();
-        const parsed = updateDoctorSchema.safeParse(body);
+        const bodyResult = await parseJsonBody(req);
+        if (!bodyResult.ok) return bodyResult.response;
+        const parsed = updateDoctorSchema.safeParse(bodyResult.data);
 
         if (!parsed.success) {
             return NextResponse.json(
@@ -44,7 +46,6 @@ export async function PATCH(
         if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2025") {
             return NextResponse.json({ error: "Doctor not found" }, { status: 404 });
         }
-        console.error("PATCH /api/doctors/[id] error:", err);
-        return NextResponse.json({ error: "Failed to update doctor" }, { status: 500 });
+        return handleApiError(err, "Failed to update doctor", "PATCH /api/doctors/[id]");
     }
 }

@@ -25,6 +25,12 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { formatPaise } from "@/lib/billing";
+import { EmptyState, focusElementById } from "@/components/empty-state";
+import {
+    addBillItemSchema,
+    createBillSchema,
+    recordPaymentSchema,
+} from "@/lib/validators/billing";
 
 export type BillWithDetails = Bill & {
     patient: Pick<Patient, "id" | "uhid" | "fullName" | "phone">;
@@ -91,18 +97,35 @@ export function BillingManager({
     async function handleCreateBill(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
         setFeedback(null);
+
+        const discountText = newBillDiscountRupees.trim();
+        const discountNum = discountText ? Number(discountText) : 0;
+        if (Number.isNaN(discountNum) || discountNum < 0) {
+            setFeedback({ type: "error", text: "Discount must be a valid non-negative amount" });
+            return;
+        }
+
+        const parsed = createBillSchema.safeParse({
+            patientId: newBillPatientId,
+            admissionId: newBillAdmissionId,
+            discountPaise: Math.round(discountNum * 100),
+        });
+
+        if (!parsed.success) {
+            setFeedback({
+                type: "error",
+                text: parsed.error.issues[0]?.message ?? "Please check the bill details",
+            });
+            return;
+        }
+
         setCreatingBill(true);
 
         try {
-            const discountPaise = Math.round((Number(newBillDiscountRupees) || 0) * 100);
             const res = await fetch("/api/bills", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    patientId: newBillPatientId,
-                    admissionId: newBillAdmissionId || undefined,
-                    discountPaise,
-                }),
+                body: JSON.stringify(parsed.data),
             });
 
             const data = await res.json();
@@ -128,21 +151,43 @@ export function BillingManager({
         e.preventDefault();
         if (!activeBill) return;
         setFeedback(null);
+
+        const quantityText = itemForm.quantity.trim();
+        const unitPriceText = itemForm.unitPriceRupees.trim();
+        const quantityNum = quantityText ? Number(quantityText) : NaN;
+        const unitPriceNum = unitPriceText ? Number(unitPriceText) : NaN;
+
+        if (!Number.isInteger(quantityNum) || quantityNum < 1) {
+            setFeedback({ type: "error", text: "Quantity must be a whole number of at least 1" });
+            return;
+        }
+        if (Number.isNaN(unitPriceNum) || unitPriceNum <= 0) {
+            setFeedback({ type: "error", text: "Unit rate must be greater than ₹0" });
+            return;
+        }
+
+        const parsed = addBillItemSchema.safeParse({
+            category: itemForm.category,
+            description: itemForm.description,
+            quantity: quantityNum,
+            unitPricePaise: Math.round(unitPriceNum * 100),
+        });
+
+        if (!parsed.success) {
+            setFeedback({
+                type: "error",
+                text: parsed.error.issues[0]?.message ?? "Please check the charge item details",
+            });
+            return;
+        }
+
         setAddingItem(true);
 
         try {
-            const unitPricePaise = Math.round(Number(itemForm.unitPriceRupees) * 100);
-            const quantity = Number(itemForm.quantity);
-
             const res = await fetch(`/api/bills/${activeBill.id}/items`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    category: itemForm.category,
-                    description: itemForm.description,
-                    quantity,
-                    unitPricePaise,
-                }),
+                body: JSON.stringify(parsed.data),
             });
 
             const data = await res.json();
@@ -171,18 +216,44 @@ export function BillingManager({
         e.preventDefault();
         if (!activeBill) return;
         setFeedback(null);
+
+        const amountText = paymentForm.amountRupees.trim();
+        const amountNum = amountText ? Number(amountText) : NaN;
+        if (Number.isNaN(amountNum) || amountNum <= 0) {
+            setFeedback({ type: "error", text: "Payment amount must be greater than ₹0" });
+            return;
+        }
+
+        const amountPaise = Math.round(amountNum * 100);
+        if (amountPaise > activeBill.balancePaise) {
+            setFeedback({
+                type: "error",
+                text: "Payment amount cannot exceed the remaining balance due",
+            });
+            return;
+        }
+
+        const parsed = recordPaymentSchema.safeParse({
+            amountPaise,
+            mode: paymentForm.mode,
+            reference: paymentForm.reference,
+        });
+
+        if (!parsed.success) {
+            setFeedback({
+                type: "error",
+                text: parsed.error.issues[0]?.message ?? "Please check the payment details",
+            });
+            return;
+        }
+
         setRecordingPayment(true);
 
         try {
-            const amountPaise = Math.round(Number(paymentForm.amountRupees) * 100);
             const res = await fetch(`/api/bills/${activeBill.id}/payments`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    amountPaise,
-                    mode: paymentForm.mode,
-                    reference: paymentForm.reference || undefined,
-                }),
+                body: JSON.stringify(parsed.data),
             });
 
             const data = await res.json();
@@ -227,7 +298,7 @@ export function BillingManager({
 
             {feedback && (
                 <div
-                    role="status"
+                    role={feedback.type === "error" ? "alert" : "status"}
                     className={`rounded-md border px-4 py-3 text-sm ${feedback.type === "success"
                             ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                             : "border-red-200 bg-red-50 text-red-800"
@@ -246,7 +317,7 @@ export function BillingManager({
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
-                        <form onSubmit={handleCreateBill} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                        <form noValidate onSubmit={handleCreateBill} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                             <div className="space-y-1.5">
                                 <Label htmlFor="bill-patient">Patient *</Label>
                                 <select
@@ -315,7 +386,29 @@ export function BillingManager({
                     </CardHeader>
                     <CardContent className="space-y-2">
                         {bills.length === 0 ? (
-                            <p className="text-sm text-slate-500">No bills created yet.</p>
+                            patients.length === 0 ? (
+                                <EmptyState
+                                    message="No bills created yet."
+                                    description="Register a patient first before generating an itemized bill."
+                                    actionLabel="Go to Patients"
+                                    actionHref="/patients"
+                                    className="py-4"
+                                />
+                            ) : (
+                                <EmptyState
+                                    message="No bills created yet."
+                                    description={
+                                        canWrite
+                                            ? "Use the Create New Bill form above to open a ledger for a patient."
+                                            : "Patient invoices created by billing or reception staff will appear here."
+                                    }
+                                    actionLabel={canWrite ? "Create first bill" : undefined}
+                                    onAction={
+                                        canWrite ? () => focusElementById("bill-patient") : undefined
+                                    }
+                                    className="py-4"
+                                />
+                            )
                         ) : (
                             bills.map((bill) => (
                                 <button
@@ -369,6 +462,7 @@ export function BillingManager({
                             <>
                                 {canWrite && (
                                     <form
+                                        noValidate
                                         onSubmit={handleAddItem}
                                         className="grid gap-3 rounded-lg border bg-slate-50 p-4 sm:grid-cols-2 lg:grid-cols-5"
                                     >
@@ -452,8 +546,22 @@ export function BillingManager({
                                         <TableBody>
                                             {activeBill.items.length === 0 ? (
                                                 <TableRow>
-                                                    <TableCell colSpan={5} className="text-center text-slate-500">
-                                                        No items added to this bill yet.
+                                                    <TableCell colSpan={5}>
+                                                        <EmptyState
+                                                            message="No charge items added to this bill yet."
+                                                            description={
+                                                                canWrite
+                                                                    ? "Add consultation, room/bed, lab, or pharmacy charges using the form above."
+                                                                    : "Bill line items will appear here once added."
+                                                            }
+                                                            actionLabel={canWrite ? "Add first charge" : undefined}
+                                                            onAction={
+                                                                canWrite
+                                                                    ? () => focusElementById("item-desc")
+                                                                    : undefined
+                                                            }
+                                                            className="py-4"
+                                                        />
                                                     </TableCell>
                                                 </TableRow>
                                             ) : (
@@ -508,6 +616,7 @@ export function BillingManager({
                                 {/* Record Payment Form */}
                                 {canWrite && activeBill.balancePaise > 0 && (
                                     <form
+                                        noValidate
                                         onSubmit={handleRecordPayment}
                                         className="grid gap-3 rounded-lg border border-emerald-200 bg-emerald-50/40 p-4 sm:grid-cols-2 lg:grid-cols-4"
                                     >
@@ -591,8 +700,26 @@ export function BillingManager({
                                             <TableBody>
                                                 {activeBill.payments.length === 0 ? (
                                                     <TableRow>
-                                                        <TableCell colSpan={4} className="text-center text-slate-500">
-                                                            No payments recorded yet.
+                                                        <TableCell colSpan={4}>
+                                                            <EmptyState
+                                                                message="No payments recorded on this bill yet."
+                                                                description={
+                                                                    activeBill.balancePaise > 0 && canWrite
+                                                                        ? "Record a partial or full payment using the payment form above."
+                                                                        : "Add bill charges first, then record payments as they are collected."
+                                                                }
+                                                                actionLabel={
+                                                                    activeBill.balancePaise > 0 && canWrite
+                                                                        ? "Record payment"
+                                                                        : undefined
+                                                                }
+                                                                onAction={
+                                                                    activeBill.balancePaise > 0 && canWrite
+                                                                        ? () => focusElementById("pay-amount")
+                                                                        : undefined
+                                                                }
+                                                                className="py-4"
+                                                            />
                                                         </TableCell>
                                                     </TableRow>
                                                 ) : (

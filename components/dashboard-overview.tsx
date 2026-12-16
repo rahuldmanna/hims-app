@@ -17,6 +17,7 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { formatPaise } from "@/lib/billing";
+import { EmptyState } from "@/components/empty-state";
 
 export interface DashboardMetrics {
     totalPatients: number;
@@ -299,8 +300,22 @@ export function DashboardOverview({
                                 <TableBody>
                                     {filteredAppointments.length === 0 ? (
                                         <TableRow>
-                                            <TableCell colSpan={5} className="py-8 text-center text-slate-500">
-                                                No appointments match your current filter.
+                                            <TableCell colSpan={5}>
+                                                {recentAppointments.length > 0 && hasFilters ? (
+                                                    <EmptyState
+                                                        message="No appointments match your current search or status filter."
+                                                        description="Clear the search term or switch back to All Appointment Statuses."
+                                                        actionLabel="Reset filters"
+                                                        onAction={resetFilters}
+                                                    />
+                                                ) : (
+                                                    <EmptyState
+                                                        message="No appointments booked yet."
+                                                        description="Schedule an OPD appointment to start tracking consultations and check-ins."
+                                                        actionLabel="Book an appointment"
+                                                        actionHref="/appointments"
+                                                    />
+                                                )}
                                             </TableCell>
                                         </TableRow>
                                     ) : (
@@ -345,8 +360,22 @@ export function DashboardOverview({
                                 <TableBody>
                                     {filteredBills.length === 0 ? (
                                         <TableRow>
-                                            <TableCell colSpan={6} className="py-8 text-center text-slate-500">
-                                                No billing records match your current filter.
+                                            <TableCell colSpan={6}>
+                                                {recentBills.length > 0 && hasFilters ? (
+                                                    <EmptyState
+                                                        message="No billing records match your current search or payment status filter."
+                                                        description="Clear the search term or switch back to All Payment Statuses."
+                                                        actionLabel="Reset filters"
+                                                        onAction={resetFilters}
+                                                    />
+                                                ) : (
+                                                    <EmptyState
+                                                        message="No billing records created yet."
+                                                        description="Create an itemized bill to track charges, payments, and pending dues."
+                                                        actionLabel="Go to Billing"
+                                                        actionHref="/billing"
+                                                    />
+                                                )}
                                             </TableCell>
                                         </TableRow>
                                     ) : (

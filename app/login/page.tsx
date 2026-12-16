@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { loginSchema } from "@/lib/validators/auth";
 
 export default function LoginPage() {
     const router = useRouter();
@@ -17,13 +18,30 @@ export default function LoginPage() {
     async function handleSubmit(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
         setError(null);
+
+        const trimmedEmail = email.trim();
+        if (!trimmedEmail) {
+            setError("Email is required");
+            return;
+        }
+        if (!password.trim()) {
+            setError("Password is required");
+            return;
+        }
+
+        const parsed = loginSchema.safeParse({ email: trimmedEmail, password });
+        if (!parsed.success) {
+            setError(parsed.error.issues[0]?.message ?? "Enter a valid email and password");
+            return;
+        }
+
         setLoading(true);
 
         try {
             const res = await fetch("/api/auth/login", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ email, password }),
+                body: JSON.stringify(parsed.data),
             });
 
             const data = await res.json();
@@ -49,7 +67,7 @@ export default function LoginPage() {
                     <CardDescription>Sign in with your hospital staff credentials.</CardDescription>
                 </CardHeader>
                 <CardContent>
-                    <form onSubmit={handleSubmit} className="space-y-4">
+                    <form noValidate onSubmit={handleSubmit} className="space-y-4">
                         <div className="space-y-2">
                             <Label htmlFor="email">Email</Label>
                             <Input
@@ -75,7 +93,11 @@ export default function LoginPage() {
                             />
                         </div>
 
-                        {error && <p className="text-sm text-red-600">{error}</p>}
+                        {error && (
+                            <p role="alert" className="text-sm text-red-600">
+                                {error}
+                            </p>
+                        )}
 
                         <Button type="submit" className="w-full" disabled={loading}>
                             {loading ? "Signing in..." : "Sign in"}

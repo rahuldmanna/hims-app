@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { handleApiError, parseJsonBody } from "@/lib/api-error";
 import { requireRouteRole } from "@/lib/require-role";
 import { createDischargeSchema } from "@/lib/validators/discharge";
 import { formatPaise } from "@/lib/billing";
@@ -48,8 +49,7 @@ export async function GET() {
 
         return NextResponse.json({ discharges });
     } catch (err) {
-        console.error("GET /api/discharge error:", err);
-        return NextResponse.json({ error: "Failed to load discharge records" }, { status: 500 });
+        return handleApiError(err, "Failed to load discharge records", "GET /api/discharge");
     }
 }
 
@@ -58,8 +58,9 @@ export async function POST(req: Request) {
     if (!guard.ok) return guard.response;
 
     try {
-        const body = await req.json();
-        const parsed = createDischargeSchema.safeParse(body);
+        const bodyResult = await parseJsonBody(req);
+        if (!bodyResult.ok) return bodyResult.response;
+        const parsed = createDischargeSchema.safeParse(bodyResult.data);
 
         if (!parsed.success) {
             return NextResponse.json(
@@ -229,7 +230,6 @@ export async function POST(req: Request) {
         if (err instanceof DischargeError) {
             return NextResponse.json({ error: err.message }, { status: err.statusCode });
         }
-        console.error("POST /api/discharge error:", err);
-        return NextResponse.json({ error: "Failed to complete discharge" }, { status: 500 });
+        return handleApiError(err, "Failed to complete discharge", "POST /api/discharge");
     }
 }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { handleApiError, parseJsonBody } from "@/lib/api-error";
 import { requireRouteRole } from "@/lib/require-role";
 import { recordPaymentSchema } from "@/lib/validators/billing";
 import { recalculateBillInTx } from "@/lib/billing";
@@ -15,8 +16,9 @@ export async function POST(
 
     try {
         const { id } = await context.params;
-        const body = await req.json();
-        const parsed = recordPaymentSchema.safeParse(body);
+        const bodyResult = await parseJsonBody(req);
+        if (!bodyResult.ok) return bodyResult.response;
+        const parsed = recordPaymentSchema.safeParse(bodyResult.data);
 
         if (!parsed.success) {
             return NextResponse.json(
@@ -72,7 +74,6 @@ export async function POST(
                 { status: 400 }
             );
         }
-        console.error("POST /api/bills/[id]/payments error:", err);
-        return NextResponse.json({ error: "Failed to record payment" }, { status: 500 });
+        return handleApiError(err, "Failed to record payment", "POST /api/bills/[id]/payments");
     }
 }

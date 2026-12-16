@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { handleApiError, parseJsonBody } from "@/lib/api-error";
 import { requireRouteRole } from "@/lib/require-role";
 import { saveConsultationSchema } from "@/lib/validators/consultation";
 
@@ -26,8 +27,7 @@ export async function GET(req: Request) {
 
         return NextResponse.json({ consultations });
     } catch (err) {
-        console.error("GET /api/consultations error:", err);
-        return NextResponse.json({ error: "Failed to load consultations" }, { status: 500 });
+        return handleApiError(err, "Failed to load consultations", "GET /api/consultations");
     }
 }
 
@@ -36,8 +36,9 @@ export async function POST(req: Request) {
     if (!guard.ok) return guard.response;
 
     try {
-        const body = await req.json();
-        const parsed = saveConsultationSchema.safeParse(body);
+        const bodyResult = await parseJsonBody(req);
+        if (!bodyResult.ok) return bodyResult.response;
+        const parsed = saveConsultationSchema.safeParse(bodyResult.data);
 
         if (!parsed.success) {
             return NextResponse.json(
@@ -119,7 +120,6 @@ export async function POST(req: Request) {
             { status: 201 }
         );
     } catch (err) {
-        console.error("POST /api/consultations error:", err);
-        return NextResponse.json({ error: "Failed to save consultation" }, { status: 500 });
+        return handleApiError(err, "Failed to save consultation", "POST /api/consultations");
     }
 }

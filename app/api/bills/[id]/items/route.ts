@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { handleApiError, parseJsonBody } from "@/lib/api-error";
 import { requireRouteRole } from "@/lib/require-role";
 import { addBillItemSchema } from "@/lib/validators/billing";
 import { recalculateBillInTx } from "@/lib/billing";
@@ -15,8 +16,9 @@ export async function POST(
 
     try {
         const { id } = await context.params;
-        const body = await req.json();
-        const parsed = addBillItemSchema.safeParse(body);
+        const bodyResult = await parseJsonBody(req);
+        if (!bodyResult.ok) return bodyResult.response;
+        const parsed = addBillItemSchema.safeParse(bodyResult.data);
 
         if (!parsed.success) {
             return NextResponse.json(
@@ -52,7 +54,6 @@ export async function POST(
         if (err instanceof Error && err.message === "BILL_NOT_FOUND") {
             return NextResponse.json({ error: "Bill not found" }, { status: 404 });
         }
-        console.error("POST /api/bills/[id]/items error:", err);
-        return NextResponse.json({ error: "Failed to add bill item" }, { status: 500 });
+        return handleApiError(err, "Failed to add bill item", "POST /api/bills/[id]/items");
     }
 }

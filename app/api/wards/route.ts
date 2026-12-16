@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { handleApiError, parseJsonBody } from "@/lib/api-error";
 import { requireRouteRole } from "@/lib/require-role";
 import { createWardSchema } from "@/lib/validators/bed";
 
@@ -23,8 +24,7 @@ export async function GET() {
 
         return NextResponse.json({ wards });
     } catch (err) {
-        console.error("GET /api/wards error:", err);
-        return NextResponse.json({ error: "Failed to load wards" }, { status: 500 });
+        return handleApiError(err, "Failed to load wards", "GET /api/wards");
     }
 }
 
@@ -33,8 +33,9 @@ export async function POST(req: Request) {
     if (!guard.ok) return guard.response;
 
     try {
-        const body = await req.json();
-        const parsed = createWardSchema.safeParse(body);
+        const bodyResult = await parseJsonBody(req);
+        if (!bodyResult.ok) return bodyResult.response;
+        const parsed = createWardSchema.safeParse(bodyResult.data);
 
         if (!parsed.success) {
             return NextResponse.json(
@@ -57,7 +58,6 @@ export async function POST(req: Request) {
         if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
             return NextResponse.json({ error: "A ward with this name already exists" }, { status: 409 });
         }
-        console.error("POST /api/wards error:", err);
-        return NextResponse.json({ error: "Failed to create ward" }, { status: 500 });
+        return handleApiError(err, "Failed to create ward", "POST /api/wards");
     }
 }

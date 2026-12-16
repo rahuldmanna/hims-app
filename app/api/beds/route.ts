@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { handleApiError, parseJsonBody } from "@/lib/api-error";
 import { requireRouteRole } from "@/lib/require-role";
 import { createBedSchema } from "@/lib/validators/bed";
 
@@ -37,8 +38,7 @@ export async function GET(req: Request) {
 
         return NextResponse.json({ beds });
     } catch (err) {
-        console.error("GET /api/beds error:", err);
-        return NextResponse.json({ error: "Failed to load beds" }, { status: 500 });
+        return handleApiError(err, "Failed to load beds", "GET /api/beds");
     }
 }
 
@@ -47,8 +47,9 @@ export async function POST(req: Request) {
     if (!guard.ok) return guard.response;
 
     try {
-        const body = await req.json();
-        const parsed = createBedSchema.safeParse(body);
+        const bodyResult = await parseJsonBody(req);
+        if (!bodyResult.ok) return bodyResult.response;
+        const parsed = createBedSchema.safeParse(bodyResult.data);
 
         if (!parsed.success) {
             return NextResponse.json(
@@ -90,7 +91,6 @@ export async function POST(req: Request) {
                 { status: 409 }
             );
         }
-        console.error("POST /api/beds error:", err);
-        return NextResponse.json({ error: "Failed to create bed" }, { status: 500 });
+        return handleApiError(err, "Failed to create bed", "POST /api/beds");
     }
 }

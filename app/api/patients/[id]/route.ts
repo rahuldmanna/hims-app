@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { handleApiError, parseJsonBody } from "@/lib/api-error";
 import { requireRouteRole } from "@/lib/require-role";
 import { updatePatientSchema } from "@/lib/validators/patient";
 
@@ -14,14 +15,18 @@ export async function GET(
     const guard = await requireRouteRole([...PATIENT_READ_ROLES]);
     if (!guard.ok) return guard.response;
 
-    const { id } = await context.params;
-    const patient = await prisma.patient.findUnique({ where: { id } });
+    try {
+        const { id } = await context.params;
+        const patient = await prisma.patient.findUnique({ where: { id } });
 
-    if (!patient) {
-        return NextResponse.json({ error: "Patient not found" }, { status: 404 });
+        if (!patient) {
+            return NextResponse.json({ error: "Patient not found" }, { status: 404 });
+        }
+
+        return NextResponse.json({ patient });
+    } catch (err) {
+        return handleApiError(err, "Failed to load patient", "GET /api/patients/[id]");
     }
-
-    return NextResponse.json({ patient });
 }
 
 export async function PATCH(
@@ -33,8 +38,9 @@ export async function PATCH(
 
     try {
         const { id } = await context.params;
-        const body = await req.json();
-        const parsed = updatePatientSchema.safeParse(body);
+        const bodyResult = await parseJsonBody(req);
+        if (!bodyResult.ok) return bodyResult.response;
+        const parsed = updatePatientSchema.safeParse(bodyResult.data);
 
         if (!parsed.success) {
             return NextResponse.json(
@@ -80,8 +86,7 @@ export async function PATCH(
         if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2025") {
             return NextResponse.json({ error: "Patient not found" }, { status: 404 });
         }
-        console.error("PATCH /api/patients/[id] error:", err);
-        return NextResponse.json({ error: "Failed to update patient" }, { status: 500 });
+        return handleApiError(err, "Failed to update patient", "PATCH /api/patients/[id]");
     }
 }
 
@@ -106,7 +111,6 @@ export async function DELETE(
                 { status: 409 }
             );
         }
-        console.error("DELETE /api/patients/[id] error:", err);
-        return NextResponse.json({ error: "Failed to delete patient" }, { status: 500 });
+        return handleApiError(err, "Failed to delete patient", "DELETE /api/patients/[id]");
     }
 }

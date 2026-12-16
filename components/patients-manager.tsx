@@ -9,6 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import Link from "next/link";
+import { EmptyState, focusElementById } from "@/components/empty-state";
+import { createPatientSchema, updatePatientSchema } from "@/lib/validators/patient";
 
 import {
     Table,
@@ -72,6 +74,7 @@ export function PatientsManager({
         emergencyContactPhone: "",
     });
     const [savingEdit, setSavingEdit] = useState(false);
+    const [editError, setEditError] = useState<string | null>(null);
 
     const canWrite = role === "ADMIN" || role === "RECEPTION";
     const canDelete = role === "ADMIN";
@@ -115,23 +118,40 @@ export function PatientsManager({
     async function handleCreate(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
         setFeedback(null);
+
+        const ageText = form.age.trim();
+        if (ageText && Number.isNaN(Number(ageText))) {
+            setFeedback({ type: "error", text: "Enter a valid age in years" });
+            return;
+        }
+
+        const parsed = createPatientSchema.safeParse({
+            fullName: form.fullName,
+            age: ageText ? Number(ageText) : undefined,
+            dateOfBirth: form.dateOfBirth,
+            gender: form.gender,
+            phone: form.phone,
+            email: form.email,
+            address: form.address,
+            emergencyContactName: form.emergencyContactName,
+            emergencyContactPhone: form.emergencyContactPhone,
+        });
+
+        if (!parsed.success) {
+            setFeedback({
+                type: "error",
+                text: parsed.error.issues[0]?.message ?? "Please check the required patient fields",
+            });
+            return;
+        }
+
         setSubmitting(true);
 
         try {
             const res = await fetch("/api/patients", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    fullName: form.fullName,
-                    age: form.age ? Number(form.age) : undefined,
-                    dateOfBirth: form.dateOfBirth || undefined,
-                    gender: form.gender,
-                    phone: form.phone,
-                    email: form.email || undefined,
-                    address: form.address,
-                    emergencyContactName: form.emergencyContactName,
-                    emergencyContactPhone: form.emergencyContactPhone,
-                }),
+                body: JSON.stringify(parsed.data),
             });
 
             const data = await res.json();
@@ -155,6 +175,7 @@ export function PatientsManager({
     }
 
     function openEdit(patient: Patient) {
+        setEditError(null);
         setEditingPatient(patient);
         setEditForm({
             fullName: patient.fullName,
@@ -170,27 +191,68 @@ export function PatientsManager({
     async function handleUpdate(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
         if (!editingPatient) return;
-        setSavingEdit(true);
+        setEditError(null);
         setFeedback(null);
+
+        const fullName = editForm.fullName.trim();
+        const phone = editForm.phone.trim();
+        const address = editForm.address.trim();
+        const emergencyContactName = editForm.emergencyContactName.trim();
+        const emergencyContactPhone = editForm.emergencyContactPhone.trim();
+        const ageText = editForm.age.trim();
+
+        if (fullName.length < 2) {
+            setEditError("Full name is required (at least 2 characters)");
+            return;
+        }
+        if (ageText && Number.isNaN(Number(ageText))) {
+            setEditError("Enter a valid age in years");
+            return;
+        }
+        if (phone.length < 7) {
+            setEditError("Phone number is required (at least 7 characters)");
+            return;
+        }
+        if (address.length < 4) {
+            setEditError("Address is required (at least 4 characters)");
+            return;
+        }
+        if (emergencyContactName.length < 2) {
+            setEditError("Emergency contact name is required");
+            return;
+        }
+        if (emergencyContactPhone.length < 7) {
+            setEditError("Emergency contact phone is required");
+            return;
+        }
+
+        const parsed = updatePatientSchema.safeParse({
+            fullName,
+            age: ageText ? Number(ageText) : null,
+            gender: editForm.gender,
+            phone,
+            address,
+            emergencyContactName,
+            emergencyContactPhone,
+        });
+
+        if (!parsed.success) {
+            setEditError(parsed.error.issues[0]?.message ?? "Please check the patient details");
+            return;
+        }
+
+        setSavingEdit(true);
 
         try {
             const res = await fetch(`/api/patients/${editingPatient.id}`, {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    fullName: editForm.fullName,
-                    age: editForm.age ? Number(editForm.age) : null,
-                    gender: editForm.gender,
-                    phone: editForm.phone,
-                    address: editForm.address,
-                    emergencyContactName: editForm.emergencyContactName,
-                    emergencyContactPhone: editForm.emergencyContactPhone,
-                }),
+                body: JSON.stringify(parsed.data),
             });
 
             const data = await res.json();
             if (!res.ok) {
-                setFeedback({ type: "error", text: data.error ?? "Failed to update patient" });
+                setEditError(data.error ?? "Failed to update patient");
                 setSavingEdit(false);
                 return;
             }
@@ -201,7 +263,7 @@ export function PatientsManager({
             setEditingPatient(null);
             setFeedback({ type: "success", text: `Updated record for ${data.patient.uhid}` });
         } catch {
-            setFeedback({ type: "error", text: "Network error while updating patient" });
+            setEditError("Network error while updating patient");
         } finally {
             setSavingEdit(false);
         }
@@ -238,7 +300,7 @@ export function PatientsManager({
 
             {feedback && (
                 <div
-                    role="status"
+                    role={feedback.type === "error" ? "alert" : "status"}
                     className={`rounded-md border px-4 py-3 text-sm ${feedback.type === "success"
                         ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                         : "border-red-200 bg-red-50 text-red-800"
@@ -257,7 +319,7 @@ export function PatientsManager({
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
-                        <form onSubmit={handleCreate} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        <form noValidate onSubmit={handleCreate} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                             <div className="space-y-1.5">
                                 <Label htmlFor="fullName">Full Name *</Label>
                                 <Input
@@ -436,10 +498,34 @@ export function PatientsManager({
                             <TableBody>
                                 {visiblePatients.length === 0 ? (
                                     <TableRow>
-                                        <TableCell colSpan={7} className="py-8 text-center text-slate-500">
-                                            {hasActiveFilters
-                                                ? "No patients match your current search or filter."
-                                                : "No patients registered yet."}
+                                        <TableCell colSpan={7}>
+                                            {hasActiveFilters ? (
+                                                <EmptyState
+                                                    message="No patients match your current search or gender filter."
+                                                    description="Try a different UHID, name, phone number, or reset the active filters."
+                                                    actionLabel="Reset filters"
+                                                    onAction={clearFilters}
+                                                />
+                                            ) : (
+                                                <EmptyState
+                                                    message="No patients registered yet."
+                                                    description={
+                                                        canWrite && showRegistrationForm
+                                                            ? "Register your first patient using the New Patient Registration form above to generate a UHID."
+                                                            : "Patients registered by reception or admin staff will appear here."
+                                                    }
+                                                    actionLabel={
+                                                        canWrite && showRegistrationForm
+                                                            ? "Register first patient"
+                                                            : undefined
+                                                    }
+                                                    onAction={
+                                                        canWrite && showRegistrationForm
+                                                            ? () => focusElementById("fullName")
+                                                            : undefined
+                                                    }
+                                                />
+                                            )}
                                         </TableCell>
                                     </TableRow>
                                 ) : (
@@ -497,13 +583,29 @@ export function PatientsManager({
                 </CardContent>
             </Card>
 
-            <Dialog open={Boolean(editingPatient)} onOpenChange={(open) => !open && setEditingPatient(null)}>
+            <Dialog
+                open={Boolean(editingPatient)}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setEditingPatient(null);
+                        setEditError(null);
+                    }
+                }}
+            >
                 <DialogContent>
                     <DialogHeader>
                         <DialogTitle>Edit Patient ({editingPatient?.uhid})</DialogTitle>
                         <DialogDescription>Update patient demographics and contact details.</DialogDescription>
                     </DialogHeader>
-                    <form onSubmit={handleUpdate} className="space-y-3">
+                    <form noValidate onSubmit={handleUpdate} className="space-y-3">
+                        {editError && (
+                            <div
+                                role="alert"
+                                className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+                            >
+                                {editError}
+                            </div>
+                        )}
                         <div className="space-y-1">
                             <Label htmlFor="edit-fullName">Full Name</Label>
                             <Input

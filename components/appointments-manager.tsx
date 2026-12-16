@@ -30,7 +30,9 @@ import {
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog";
-import { ALLOWED_STATUS_TRANSITIONS } from "@/lib/validators/appointment";
+import { ALLOWED_STATUS_TRANSITIONS, createAppointmentSchema } from "@/lib/validators/appointment";
+import { EmptyState, focusElementById } from "@/components/empty-state";
+import { saveConsultationSchema } from "@/lib/validators/consultation";
 
 export type AppointmentWithRelations = Appointment & {
     patient: Pick<Patient, "id" | "uhid" | "fullName" | "phone">;
@@ -108,6 +110,7 @@ export function AppointmentsManager({
         prescription: "",
     });
     const [savingConsult, setSavingConsult] = useState(false);
+    const [consultError, setConsultError] = useState<string | null>(null);
 
     const canBook = role === "ADMIN" || role === "RECEPTION";
     const canUpdateStatus = role === "ADMIN" || role === "RECEPTION" || role === "DOCTOR";
@@ -119,6 +122,13 @@ export function AppointmentsManager({
         if (selected) {
             setDepartment(selected.department);
         }
+    }
+
+    const hasActiveFilters = searchQuery.trim().length > 0 || statusFilter !== "ALL";
+
+    function clearFilters() {
+        setSearchQuery("");
+        setStatusFilter("ALL");
     }
 
     const visibleAppointments = useMemo(() => {
@@ -138,19 +148,35 @@ export function AppointmentsManager({
     async function handleSubmit(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
         setFeedback(null);
+
+        const parsed = createAppointmentSchema.safeParse({
+            patientId,
+            doctorId,
+            department,
+            dateTime,
+            reason,
+        });
+
+        if (!parsed.success) {
+            setFeedback({
+                type: "error",
+                text: parsed.error.issues[0]?.message ?? "Please fill in all required appointment fields",
+            });
+            return;
+        }
+
+        if (Number.isNaN(new Date(parsed.data.dateTime).getTime())) {
+            setFeedback({ type: "error", text: "Invalid appointment date and time" });
+            return;
+        }
+
         setSubmitting(true);
 
         try {
             const res = await fetch("/api/appointments", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    patientId,
-                    doctorId,
-                    department,
-                    dateTime,
-                    reason,
-                }),
+                body: JSON.stringify(parsed.data),
             });
 
             const data = await res.json();
@@ -210,6 +236,7 @@ export function AppointmentsManager({
     }
 
     function openConsultationModal(appt: AppointmentWithRelations) {
+        setConsultError(null);
         setConsultTarget(appt);
         setConsultForm({
             symptoms: appt.consultation?.symptoms ?? appt.reason,
@@ -223,22 +250,33 @@ export function AppointmentsManager({
     async function handleSaveConsultation(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
         if (!consultTarget) return;
-        setSavingConsult(true);
+        setConsultError(null);
         setFeedback(null);
+
+        const parsed = saveConsultationSchema.safeParse({
+            appointmentId: consultTarget.id,
+            ...consultForm,
+        });
+
+        if (!parsed.success) {
+            setConsultError(
+                parsed.error.issues[0]?.message ?? "Please fill in all required consultation fields"
+            );
+            return;
+        }
+
+        setSavingConsult(true);
 
         try {
             const res = await fetch("/api/consultations", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    appointmentId: consultTarget.id,
-                    ...consultForm,
-                }),
+                body: JSON.stringify(parsed.data),
             });
 
             const data = await res.json();
             if (!res.ok) {
-                setFeedback({ type: "error", text: data.error ?? "Failed to save consultation" });
+                setConsultError(data.error ?? "Failed to save consultation");
                 setSavingConsult(false);
                 return;
             }
@@ -252,7 +290,7 @@ export function AppointmentsManager({
                 text: `Saved consultation and marked ${data.appointment.patient.fullName}'s visit Completed`,
             });
         } catch {
-            setFeedback({ type: "error", text: "Network error while saving consultation" });
+            setConsultError("Network error while saving consultation");
         } finally {
             setSavingConsult(false);
         }
@@ -272,7 +310,7 @@ export function AppointmentsManager({
 
             {feedback && (
                 <div
-                    role="status"
+                    role={feedback.type === "error" ? "alert" : "status"}
                     className={`rounded-md border px-4 py-3 text-sm ${feedback.type === "success"
                         ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                         : "border-red-200 bg-red-50 text-red-800"
@@ -291,7 +329,7 @@ export function AppointmentsManager({
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
-                        <form onSubmit={handleSubmit} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        <form noValidate onSubmit={handleSubmit} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                             <div className="space-y-1.5">
                                 <Label htmlFor="appt-patient">Patient *</Label>
                                 <select
@@ -423,8 +461,44 @@ export function AppointmentsManager({
                             <TableBody>
                                 {visibleAppointments.length === 0 ? (
                                     <TableRow>
-                                        <TableCell colSpan={7} className="py-8 text-center text-slate-500">
-                                            No appointments match the current filter.
+                                        <TableCell colSpan={7}>
+                                            {hasActiveFilters ? (
+                                                <EmptyState
+                                                    message="No appointments match your current search or status filter."
+                                                    description="Try a different search query or reset status filtering to view all visits."
+                                                    actionLabel="Reset filters"
+                                                    onAction={clearFilters}
+                                                />
+                                            ) : patients.length === 0 ? (
+                                                <EmptyState
+                                                    message="No appointments booked yet."
+                                                    description="Register a patient first before booking an OPD appointment."
+                                                    actionLabel="Go to Patients"
+                                                    actionHref="/patients"
+                                                />
+                                            ) : doctors.length === 0 ? (
+                                                <EmptyState
+                                                    message="No appointments booked yet."
+                                                    description="Add an active doctor profile before scheduling OPD appointments."
+                                                    actionLabel="Go to Doctors"
+                                                    actionHref="/doctors"
+                                                />
+                                            ) : (
+                                                <EmptyState
+                                                    message="No appointments booked yet."
+                                                    description={
+                                                        canBook
+                                                            ? "Use the Book New Appointment form above to schedule a patient visit."
+                                                            : "Booked OPD appointments will appear here once scheduled by reception."
+                                                    }
+                                                    actionLabel={canBook ? "Book first appointment" : undefined}
+                                                    onAction={
+                                                        canBook
+                                                            ? () => focusElementById("appt-patient")
+                                                            : undefined
+                                                    }
+                                                />
+                                            )}
                                         </TableCell>
                                     </TableRow>
                                 ) : (
@@ -489,7 +563,15 @@ export function AppointmentsManager({
             </Card>
 
             {/* Consultation Modal */}
-            <Dialog open={Boolean(consultTarget)} onOpenChange={(open) => !open && setConsultTarget(null)}>
+            <Dialog
+                open={Boolean(consultTarget)}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setConsultTarget(null);
+                        setConsultError(null);
+                    }
+                }}
+            >
                 <DialogContent className="max-w-xl">
                     <DialogHeader>
                         <DialogTitle>
@@ -501,7 +583,15 @@ export function AppointmentsManager({
                         </DialogDescription>
                     </DialogHeader>
 
-                    <form onSubmit={handleSaveConsultation} className="space-y-3">
+                    <form noValidate onSubmit={handleSaveConsultation} className="space-y-3">
+                        {consultError && (
+                            <div
+                                role="alert"
+                                className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+                            >
+                                {consultError}
+                            </div>
+                        )}
                         <div className="space-y-1">
                             <Label htmlFor="consult-symptoms">Presenting Symptoms *</Label>
                             <Input
