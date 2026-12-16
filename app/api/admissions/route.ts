@@ -7,6 +7,23 @@ import { createAdmissionSchema } from "@/lib/validators/admission";
 const ADMISSION_READ_ROLES = ["ADMIN", "RECEPTION", "DOCTOR", "BILLING"] as const;
 const ADMISSION_WRITE_ROLES = ["ADMIN", "RECEPTION", "DOCTOR"] as const;
 
+class AdmissionConflictError extends Error {
+    statusCode: number;
+
+    constructor(message: string, statusCode = 409) {
+        super(message);
+        this.name = "AdmissionConflictError";
+        this.statusCode = statusCode;
+    }
+}
+
+class AdmissionNotFoundError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = "AdmissionNotFoundError";
+    }
+}
+
 export async function GET(req: Request) {
     const guard = await requireRouteRole([...ADMISSION_READ_ROLES]);
     if (!guard.ok) return guard.response;
@@ -64,50 +81,59 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "Invalid admission date and time" }, { status: 400 });
         }
 
-        const [patient, doctor, activeAdmission, bed] = await Promise.all([
-            prisma.patient.findUnique({ where: { id: parsed.data.patientId } }),
-            prisma.doctor.findUnique({ where: { id: parsed.data.doctorId } }),
-            prisma.admission.findFirst({
-                where: { patientId: parsed.data.patientId, status: "ADMITTED" },
+        const admission = await prisma.$transaction(async (tx) => {
+            const [patient, doctor, bed] = await Promise.all([
+                tx.patient.findUnique({ where: { id: parsed.data.patientId } }),
+                tx.doctor.findUnique({ where: { id: parsed.data.doctorId } }),
+                tx.bed.findUnique({
+                    where: { id: parsed.data.bedId },
+                    include: { ward: true },
+                }),
+            ]);
+
+            if (!patient) {
+                throw new AdmissionNotFoundError("Selected patient does not exist");
+            }
+
+            if (!doctor || !doctor.active) {
+                throw new AdmissionNotFoundError("Selected attending doctor is unavailable");
+            }
+
+            if (!bed) {
+                throw new AdmissionNotFoundError("Selected bed does not exist");
+            }
+
+            const existingActiveAdmission = await tx.admission.findFirst({
+                where: { patientId: patient.id, status: "ADMITTED" },
                 select: { id: true },
-            }),
-            prisma.bed.findUnique({
-                where: { id: parsed.data.bedId },
-                include: { ward: true },
-            }),
-        ]);
+            });
 
-        if (!patient) {
-            return NextResponse.json({ error: "Selected patient does not exist" }, { status: 404 });
-        }
+            if (existingActiveAdmission) {
+                throw new AdmissionConflictError(
+                    "Patient is already admitted. Discharge the active admission first.",
+                    409
+                );
+            }
 
-        if (!doctor || !doctor.active) {
-            return NextResponse.json(
-                { error: "Selected attending doctor is unavailable" },
-                { status: 404 }
-            );
-        }
+            // Conditional atomic update: only succeeds if the bed is still AVAILABLE
+            const claimedBed = await tx.bed.updateMany({
+                where: {
+                    id: bed.id,
+                    status: "AVAILABLE",
+                },
+                data: {
+                    status: "OCCUPIED",
+                },
+            });
 
-        if (activeAdmission) {
-            return NextResponse.json(
-                { error: "Patient is already admitted. Discharge the active admission first." },
-                { status: 409 }
-            );
-        }
+            if (claimedBed.count === 0) {
+                throw new AdmissionConflictError(
+                    `Bed ${bed.bedNumber} is no longer available and could not be allocated.`,
+                    409
+                );
+            }
 
-        if (!bed) {
-            return NextResponse.json({ error: "Selected bed does not exist" }, { status: 404 });
-        }
-
-        if (bed.status !== "AVAILABLE") {
-            return NextResponse.json(
-                { error: `Bed ${bed.bedNumber} is currently ${bed.status} and cannot be allocated` },
-                { status: 409 }
-            );
-        }
-
-        const [admission] = await prisma.$transaction([
-            prisma.admission.create({
+            return tx.admission.create({
                 data: {
                     patientId: patient.id,
                     doctorId: doctor.id,
@@ -132,15 +158,17 @@ export async function POST(req: Request) {
                         select: { id: true, bedNumber: true, bedType: true, status: true },
                     },
                 },
-            }),
-            prisma.bed.update({
-                where: { id: bed.id },
-                data: { status: "OCCUPIED" },
-            }),
-        ]);
+            });
+        });
 
         return NextResponse.json({ admission }, { status: 201 });
     } catch (err) {
+        if (err instanceof AdmissionNotFoundError) {
+            return NextResponse.json({ error: err.message }, { status: 404 });
+        }
+        if (err instanceof AdmissionConflictError) {
+            return NextResponse.json({ error: err.message }, { status: err.statusCode });
+        }
         console.error("POST /api/admissions error:", err);
         return NextResponse.json({ error: "Failed to create IPD admission" }, { status: 500 });
     }
