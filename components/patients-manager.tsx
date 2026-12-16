@@ -8,6 +8,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import Link from "next/link";
+
 import {
     Table,
     TableBody,
@@ -428,7 +430,7 @@ export function PatientsManager({
                                     <TableHead>Phone</TableHead>
                                     <TableHead>Address</TableHead>
                                     <TableHead>Emergency Contact</TableHead>
-                                    {canWrite && <TableHead className="text-right">Actions</TableHead>}
+                                    <TableHead className="text-right">Actions</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
@@ -446,7 +448,14 @@ export function PatientsManager({
                                             <TableCell>
                                                 <Badge variant="outline">{p.uhid}</Badge>
                                             </TableCell>
-                                            <TableCell className="font-medium text-slate-900">{p.fullName}</TableCell>
+                                            <TableCell className="font-medium text-slate-900">
+                                                <Link
+                                                    href={`/patients/${p.id}`}
+                                                    className="text-sky-700 hover:underline"
+                                                >
+                                                    {p.fullName}
+                                                </Link>
+                                            </TableCell>
                                             <TableCell>
                                                 {p.age !== null ? `${p.age}y` : "—"} / {p.gender}
                                             </TableCell>
@@ -457,22 +466,28 @@ export function PatientsManager({
                                             <TableCell>
                                                 {p.emergencyContactName} ({p.emergencyContactPhone})
                                             </TableCell>
-                                            {canWrite && (
-                                                <TableCell className="space-x-2 text-right">
+                                            <TableCell className="space-x-2 text-right whitespace-nowrap">
+                                                <Link
+                                                    href={`/patients/${p.id}`}
+                                                    className="inline-flex h-8 items-center rounded-md px-2.5 text-sm font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-900"
+                                                >
+                                                    Profile
+                                                </Link>
+                                                {canWrite && (
                                                     <Button variant="outline" size="sm" onClick={() => openEdit(p)}>
                                                         Edit
                                                     </Button>
-                                                    {canDelete && (
-                                                        <Button
-                                                            variant="destructive"
-                                                            size="sm"
-                                                            onClick={() => handleDelete(p)}
-                                                        >
-                                                            Delete
-                                                        </Button>
-                                                    )}
-                                                </TableCell>
-                                            )}
+                                                )}
+                                                {canDelete && (
+                                                    <Button
+                                                        variant="destructive"
+                                                        size="sm"
+                                                        onClick={() => handleDelete(p)}
+                                                    >
+                                                        Delete
+                                                    </Button>
+                                                )}
+                                            </TableCell>
                                         </TableRow>
                                     ))
                                 )}
