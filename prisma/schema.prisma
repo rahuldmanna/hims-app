@@ -62,6 +62,7 @@ model Patient {
   appointments           Appointment[]
   consultations          Consultation[]
   admissions             Admission[]
+  bills                  Bill[]
 
 
   createdAt              DateTime @default(now())
@@ -184,6 +185,8 @@ model Admission {
   status      AdmissionStatus @default(ADMITTED)
   admittedAt  DateTime        @default(now())
   dischargedAt DateTime?
+  bills       Bill[]
+
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
 
@@ -197,4 +200,82 @@ model Admission {
   @@index([bedId])
   @@index([status])
 }
+
+enum BillCategory {
+  CONSULTATION
+  ROOM_BED
+  PROCEDURE
+  LAB
+  PHARMACY
+  OTHER
+}
+
+enum PaymentStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+}
+
+enum PaymentMode {
+  CASH
+  UPI
+  CARD
+  BANK_TRANSFER
+}
+
+model Bill {
+  id            String        @id @default(cuid())
+  billNumber    String        @unique
+  patientId     String
+  admissionId   String?
+  subtotalPaise Int           @default(0)
+  discountPaise Int           @default(0)
+  taxPaise      Int           @default(0)
+  totalPaise    Int           @default(0)
+  paidPaise     Int           @default(0)
+  balancePaise  Int           @default(0)
+  paymentStatus PaymentStatus @default(UNPAID)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  patient   Patient    @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  admission Admission? @relation(fields: [admissionId], references: [id], onDelete: SetNull)
+  items     BillItem[]
+  payments  Payment[]
+
+  @@index([patientId])
+  @@index([admissionId])
+  @@index([paymentStatus])
+}
+
+model BillItem {
+  id             String       @id @default(cuid())
+  billId         String
+  category       BillCategory
+  description    String
+  quantity       Int          @default(1)
+  unitPricePaise Int
+  lineTotalPaise Int
+  createdAt      DateTime     @default(now())
+
+  bill Bill @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@index([billId])
+}
+
+model Payment {
+  id        String      @id @default(cuid())
+  billId    String
+  amountPaise Int
+  mode      PaymentMode
+  reference String?
+  paidAt    DateTime    @default(now())
+  createdAt DateTime    @default(now())
+
+  bill Bill @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@index([billId])
+}
+
+
 
