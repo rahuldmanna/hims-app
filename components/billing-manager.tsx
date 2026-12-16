@@ -8,6 +8,7 @@ import type {
     BillItem,
     Patient,
     Payment,
+    PaymentMode,
     UserRole,
 } from "@prisma/client";
 import { Button } from "@/components/ui/button";
@@ -70,6 +71,14 @@ export function BillingManager({
         unitPriceRupees: "",
     });
     const [addingItem, setAddingItem] = useState(false);
+
+    const [paymentForm, setPaymentForm] = useState({
+        amountRupees: "",
+        mode: "UPI" as PaymentMode,
+        reference: "",
+    });
+    const [recordingPayment, setRecordingPayment] = useState(false);
+
     const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(
         null
     );
@@ -158,15 +167,61 @@ export function BillingManager({
         }
     }
 
+    async function handleRecordPayment(e: FormEvent<HTMLFormElement>) {
+        e.preventDefault();
+        if (!activeBill) return;
+        setFeedback(null);
+        setRecordingPayment(true);
+
+        try {
+            const amountPaise = Math.round(Number(paymentForm.amountRupees) * 100);
+            const res = await fetch(`/api/bills/${activeBill.id}/payments`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    amountPaise,
+                    mode: paymentForm.mode,
+                    reference: paymentForm.reference || undefined,
+                }),
+            });
+
+            const data = await res.json();
+            if (!res.ok) {
+                setFeedback({ type: "error", text: data.error ?? "Failed to record payment" });
+                setRecordingPayment(false);
+                return;
+            }
+
+            setBills((prev) => prev.map((b) => (b.id === activeBill.id ? data.bill : b)));
+            setPaymentForm({ amountRupees: "", mode: "UPI", reference: "" });
+            setFeedback({
+                type: "success",
+                text: `Recorded payment on ${data.bill.billNumber} (Status: ${data.bill.paymentStatus})`,
+            });
+        } catch {
+            setFeedback({ type: "error", text: "Network error while recording payment" });
+        } finally {
+            setRecordingPayment(false);
+        }
+    }
+
+    function fillRemainingBalance() {
+        if (!activeBill || activeBill.balancePaise <= 0) return;
+        setPaymentForm((prev) => ({
+            ...prev,
+            amountRupees: (activeBill.balancePaise / 100).toFixed(2),
+        }));
+    }
+
     return (
         <div className="space-y-6">
             <div>
                 <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-                    Billing & Itemized Charges
+                    Billing & Payments
                 </h1>
                 <p className="text-sm text-slate-600">
-                    Create patient bills and add itemized room/bed, consultation, procedure, lab, or other
-                    charges calculated in integer paise.
+                    Create itemized bills, record full or partial payments, and track live balance due in
+                    paise.
                 </p>
             </div>
 
@@ -256,7 +311,7 @@ export function BillingManager({
                 <Card className="lg:col-span-1">
                     <CardHeader>
                         <CardTitle>Bills ({bills.length})</CardTitle>
-                        <CardDescription>Select a bill to inspect or add line items.</CardDescription>
+                        <CardDescription>Select a bill to manage items and payments.</CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-2">
                         {bills.length === 0 ? (
@@ -288,12 +343,15 @@ export function BillingManager({
                     </CardContent>
                 </Card>
 
-                {/* Active Bill Line Items & Totals */}
+                {/* Active Bill Items, Totals & Payments */}
                 <Card className="lg:col-span-2">
                     <CardHeader>
-                        <CardTitle>
-                            {activeBill ? `Line Items — ${activeBill.billNumber}` : "Bill Details"}
-                        </CardTitle>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <CardTitle>
+                                {activeBill ? `${activeBill.billNumber} — Ledger & Payments` : "Bill Details"}
+                            </CardTitle>
+                            {activeBill && <Badge variant="outline">{activeBill.paymentStatus}</Badge>}
+                        </div>
                         {activeBill && (
                             <CardDescription>
                                 Patient: {activeBill.patient.fullName} ({activeBill.patient.uhid})
@@ -306,7 +364,7 @@ export function BillingManager({
 
                     <CardContent className="space-y-6">
                         {!activeBill ? (
-                            <p className="text-sm text-slate-500">Create or select a bill to add charges.</p>
+                            <p className="text-sm text-slate-500">Create or select a bill to begin.</p>
                         ) : (
                             <>
                                 {canWrite && (
@@ -444,6 +502,117 @@ export function BillingManager({
                                     <div className="flex justify-between font-semibold text-rose-700">
                                         <span>Balance Due</span>
                                         <span>{formatPaise(activeBill.balancePaise)}</span>
+                                    </div>
+                                </div>
+
+                                {/* Record Payment Form */}
+                                {canWrite && activeBill.balancePaise > 0 && (
+                                    <form
+                                        onSubmit={handleRecordPayment}
+                                        className="grid gap-3 rounded-lg border border-emerald-200 bg-emerald-50/40 p-4 sm:grid-cols-2 lg:grid-cols-4"
+                                    >
+                                        <div className="space-y-1">
+                                            <div className="flex items-center justify-between">
+                                                <Label htmlFor="pay-amount">Amount (₹) *</Label>
+                                                <button
+                                                    type="button"
+                                                    onClick={fillRemainingBalance}
+                                                    className="text-xs font-medium text-sky-700 underline"
+                                                >
+                                                    Full balance
+                                                </button>
+                                            </div>
+                                            <Input
+                                                id="pay-amount"
+                                                type="number"
+                                                min="0.01"
+                                                step="0.01"
+                                                required
+                                                value={paymentForm.amountRupees}
+                                                onChange={(e) =>
+                                                    setPaymentForm({ ...paymentForm, amountRupees: e.target.value })
+                                                }
+                                                placeholder={(activeBill.balancePaise / 100).toFixed(2)}
+                                            />
+                                        </div>
+
+                                        <div className="space-y-1">
+                                            <Label htmlFor="pay-mode">Payment Mode *</Label>
+                                            <select
+                                                id="pay-mode"
+                                                value={paymentForm.mode}
+                                                onChange={(e) =>
+                                                    setPaymentForm({ ...paymentForm, mode: e.target.value as PaymentMode })
+                                                }
+                                                className="flex h-10 w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-sm"
+                                            >
+                                                <option value="UPI">UPI</option>
+                                                <option value="CASH">Cash</option>
+                                                <option value="CARD">Card</option>
+                                                <option value="BANK_TRANSFER">Bank Transfer</option>
+                                            </select>
+                                        </div>
+
+                                        <div className="space-y-1">
+                                            <Label htmlFor="pay-ref">Reference / Txn ID</Label>
+                                            <Input
+                                                id="pay-ref"
+                                                value={paymentForm.reference}
+                                                onChange={(e) =>
+                                                    setPaymentForm({ ...paymentForm, reference: e.target.value })
+                                                }
+                                                placeholder="UPI-99887766"
+                                            />
+                                        </div>
+
+                                        <div className="flex items-end">
+                                            <Button type="submit" className="w-full" disabled={recordingPayment}>
+                                                {recordingPayment ? "Recording..." : "Record Payment"}
+                                            </Button>
+                                        </div>
+                                    </form>
+                                )}
+
+                                {/* Recorded Payments History */}
+                                <div className="space-y-2">
+                                    <h3 className="text-sm font-semibold text-slate-900">
+                                        Recorded Payments ({activeBill.payments.length})
+                                    </h3>
+                                    <div className="overflow-x-auto">
+                                        <Table>
+                                            <TableHeader>
+                                                <TableRow>
+                                                    <TableHead>Paid At</TableHead>
+                                                    <TableHead>Mode</TableHead>
+                                                    <TableHead>Reference</TableHead>
+                                                    <TableHead className="text-right">Amount</TableHead>
+                                                </TableRow>
+                                            </TableHeader>
+                                            <TableBody>
+                                                {activeBill.payments.length === 0 ? (
+                                                    <TableRow>
+                                                        <TableCell colSpan={4} className="text-center text-slate-500">
+                                                            No payments recorded yet.
+                                                        </TableCell>
+                                                    </TableRow>
+                                                ) : (
+                                                    activeBill.payments.map((pay) => (
+                                                        <TableRow key={pay.id}>
+                                                            <TableCell className="whitespace-nowrap">
+                                                                {new Date(pay.paidAt).toLocaleString()}
+                                                            </TableCell>
+                                                            <TableCell>
+                                                                <Badge variant="secondary">{pay.mode}</Badge>
+                                                            </TableCell>
+                                                            <TableCell>{pay.reference || "—"}</TableCell>
+                                                            <TableCell className="text-right font-medium text-emerald-700">
+                                                                {formatPaise(pay.amountPaise)}
+                                                            </TableCell>
+                                                        </TableRow>
+                                                    ))
+                                                )}
+                                            </TableBody>
+                                        </Table>
                                     </div>
                                 </div>
                             </>

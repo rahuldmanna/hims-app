@@ -41,3 +41,23 @@ export const addBillItemSchema = z.object({
 
 export type CreateBillInput = z.infer<typeof createBillSchema>;
 export type AddBillItemInput = z.infer<typeof addBillItemSchema>;
+
+export const PAYMENT_MODES = ["CASH", "UPI", "CARD", "BANK_TRANSFER"] as const;
+
+export const recordPaymentSchema = z.object({
+    amountPaise: z.coerce
+        .number()
+        .int("Payment amount must be an integer in paise")
+        .min(1, "Payment amount must be greater than 0 paise"),
+    mode: z.enum(PAYMENT_MODES),
+    reference: z
+        .string()
+        .trim()
+        .max(120)
+        .optional()
+        .or(z.literal(""))
+        .transform((val) => (val ? val : undefined)),
+});
+
+export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;
+
