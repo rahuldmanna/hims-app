@@ -75,6 +75,7 @@ export function PatientsManager({
     });
     const [savingEdit, setSavingEdit] = useState(false);
     const [editError, setEditError] = useState<string | null>(null);
+    const [deletingId, setDeletingId] = useState<string | null>(null);
 
     const canWrite = role === "ADMIN" || role === "RECEPTION";
     const canDelete = role === "ADMIN";
@@ -270,7 +271,9 @@ export function PatientsManager({
     }
 
     async function handleDelete(patient: Patient) {
+        if (deletingId === patient.id) return;
         setFeedback(null);
+        setDeletingId(patient.id);
         try {
             const res = await fetch(`/api/patients/${patient.id}`, { method: "DELETE" });
             const data = await res.json();
@@ -282,6 +285,8 @@ export function PatientsManager({
             setFeedback({ type: "success", text: `Removed patient ${patient.uhid}` });
         } catch {
             setFeedback({ type: "error", text: "Network error while deleting patient" });
+        } finally {
+            setDeletingId(null);
         }
     }
 
@@ -319,7 +324,7 @@ export function PatientsManager({
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
-                        <form noValidate onSubmit={handleCreate} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        <form noValidate onSubmit={handleCreate} className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                             <div className="space-y-1.5">
                                 <Label htmlFor="fullName">Full Name *</Label>
                                 <Input
@@ -453,7 +458,7 @@ export function PatientsManager({
                     </div>
 
                     {/* Search & Gender Filter Bar */}
-                    <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div className="relative sm:col-span-2">
                             <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-slate-400" />
                             <Input
@@ -560,20 +565,26 @@ export function PatientsManager({
                                                     Profile
                                                 </Link>
                                                 {canWrite && (
-                                                    <Button variant="outline" size="sm" onClick={() => openEdit(p)}>
-                                                        Edit
-                                                    </Button>
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
+                                                            disabled={deletingId === p.id}
+                                                            onClick={() => openEdit(p)}
+                                                        >
+                                                            Edit
+                                                        </Button>
                                                 )}
-                                                {canDelete && (
-                                                    <Button
-                                                        variant="destructive"
-                                                        size="sm"
-                                                        onClick={() => handleDelete(p)}
-                                                    >
-                                                        Delete
-                                                    </Button>
-                                                )}
-                                            </TableCell>
+                                                        {canDelete && (
+                                                            <Button
+                                                                variant="destructive"
+                                                                size="sm"
+                                                                disabled={deletingId === p.id}
+                                                                onClick={() => handleDelete(p)}
+                                                            >
+                                                                {deletingId === p.id ? "Deleting..." : "Delete"}
+                                                            </Button>
+                                                        )}
+                                                    </TableCell>
                                         </TableRow>
                                     ))
                                 )}
@@ -615,7 +626,7 @@ export function PatientsManager({
                                 onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
                             />
                         </div>
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div className="space-y-1">
                                 <Label htmlFor="edit-age">Age</Label>
                                 <Input
@@ -659,7 +670,7 @@ export function PatientsManager({
                                 onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
                             />
                         </div>
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div className="space-y-1">
                                 <Label htmlFor="edit-ecName">Emergency Name</Label>
                                 <Input

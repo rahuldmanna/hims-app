@@ -207,7 +207,7 @@ export function DashboardOverview({
                             </CardDescription>
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                             <Button
                                 type="button"
                                 size="sm"
@@ -227,7 +227,7 @@ export function DashboardOverview({
                         </div>
                     </div>
 
-                    <div className="grid gap-3 sm:grid-cols-4">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                         <div className="relative sm:col-span-2">
                             <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-slate-400" />
                             <Input

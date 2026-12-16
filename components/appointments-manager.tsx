@@ -95,7 +95,10 @@ export function AppointmentsManager({
 
     const [statusFilter, setStatusFilter] = useState<"ALL" | AppointmentStatus>("ALL");
     const [searchQuery, setSearchQuery] = useState("");
-    const [updatingId, setUpdatingId] = useState<string | null>(null);
+    const [updatingAction, setUpdatingAction] = useState<{
+        id: string;
+        target: AppointmentStatus;
+    } | null>(null);
     const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(
         null
     );
@@ -201,8 +204,9 @@ export function AppointmentsManager({
     }
 
     async function handleStatusTransition(appointmentId: string, nextStatus: AppointmentStatus) {
+        if (updatingAction?.id === appointmentId) return;
         setFeedback(null);
-        setUpdatingId(appointmentId);
+        setUpdatingAction({ id: appointmentId, target: nextStatus });
 
         try {
             const res = await fetch(`/api/appointments/${appointmentId}/status`, {
@@ -231,7 +235,7 @@ export function AppointmentsManager({
         } catch {
             setFeedback({ type: "error", text: "Network error while updating status" });
         } finally {
-            setUpdatingId(null);
+            setUpdatingAction(null);
         }
     }
 
@@ -329,7 +333,7 @@ export function AppointmentsManager({
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
-                        <form noValidate onSubmit={handleSubmit} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        <form noValidate onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                             <div className="space-y-1.5">
                                 <Label htmlFor="appt-patient">Patient *</Label>
                                 <select
@@ -420,7 +424,7 @@ export function AppointmentsManager({
                             Open any active appointment to record diagnosis, clinical notes, and prescriptions.
                         </CardDescription>
                     </div>
-                    <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <Input
                             aria-label="Search appointments"
                             className="sm:col-span-2"
@@ -540,17 +544,22 @@ export function AppointmentsManager({
                                                             </Button>
                                                         )}
                                                     {canUpdateStatus &&
-                                                        nextStates.map((target) => (
-                                                            <Button
-                                                                key={target}
-                                                                variant={target === "CANCELLED" ? "ghost" : "outline"}
-                                                                size="sm"
-                                                                disabled={updatingId === appt.id}
-                                                                onClick={() => handleStatusTransition(appt.id, target)}
-                                                            >
-                                                                {ACTION_LABELS[target]}
-                                                            </Button>
-                                                        ))}
+                                                        nextStates.map((target) => {
+                                                            const isUpdatingRow = updatingAction?.id === appt.id;
+                                                    const isUpdatingTarget =
+                                                    isUpdatingRow && updatingAction.target === target;
+                                                    return (
+                                                    <Button
+                                                        key={target}
+                                                        variant={target === "CANCELLED" ? "ghost" : "outline"}
+                                                        size="sm"
+                                                        disabled={isUpdatingRow}
+                                                        onClick={() => handleStatusTransition(appt.id, target)}
+                                                    >
+                                                        {isUpdatingTarget ? "Updating..." : ACTION_LABELS[target]}
+                                                    </Button>
+                                                    );
+                                                        })}
                                                 </TableCell>
                                             </TableRow>
                                         );
@@ -572,7 +581,7 @@ export function AppointmentsManager({
                     }
                 }}
             >
-                <DialogContent className="max-w-xl">
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
                     <DialogHeader>
                         <DialogTitle>
                             Consultation — {consultTarget?.patient.fullName} ({consultTarget?.patient.uhid})

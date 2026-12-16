@@ -59,6 +59,7 @@ export function DoctorsManager({ initialDoctors, role }: DoctorsManagerProps) {
     });
     const [savingEdit, setSavingEdit] = useState(false);
     const [editError, setEditError] = useState<string | null>(null);
+    const [togglingId, setTogglingId] = useState<string | null>(null);
 
     const canManage = role === "ADMIN" || role === "RECEPTION";
 
@@ -182,7 +183,9 @@ export function DoctorsManager({ initialDoctors, role }: DoctorsManagerProps) {
     }
 
     async function toggleActive(doc: Doctor) {
+        if (togglingId === doc.id) return;
         setFeedback(null);
+        setTogglingId(doc.id);
         try {
             const res = await fetch(`/api/doctors/${doc.id}`, {
                 method: "PATCH",
@@ -203,6 +206,8 @@ export function DoctorsManager({ initialDoctors, role }: DoctorsManagerProps) {
             });
         } catch {
             setFeedback({ type: "error", text: "Network error while updating status" });
+        } finally {
+            setTogglingId(null);
         }
     }
 
@@ -238,7 +243,7 @@ export function DoctorsManager({ initialDoctors, role }: DoctorsManagerProps) {
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
-                        <form noValidate onSubmit={handleCreate} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                        <form noValidate onSubmit={handleCreate} className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                             <div className="space-y-1.5">
                                 <Label htmlFor="doc-name">Doctor Name *</Label>
                                 <Input
@@ -299,7 +304,7 @@ export function DoctorsManager({ initialDoctors, role }: DoctorsManagerProps) {
                         <CardTitle>Doctor Directory ({visibleDoctors.length})</CardTitle>
                         <CardDescription>Filter by department or search by name and speciality.</CardDescription>
                     </div>
-                    <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <Input
                             aria-label="Search doctors"
                             className="sm:col-span-2"
@@ -379,93 +384,107 @@ export function DoctorsManager({ initialDoctors, role }: DoctorsManagerProps) {
                                             </TableCell>
                                             {canManage && (
                                                 <TableCell className="space-x-2 text-right">
-                                                    <Button variant="outline" size="sm" onClick={() => openEdit(doc)}>
-                                                        Edit
-                                                    </Button>
-                                                    <Button variant="ghost" size="sm" onClick={() => toggleActive(doc)}>
-                                                        {doc.active ? "Deactivate" : "Activate"}
-                                                    </Button>
-                                                </TableCell>
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
+                                                            disabled={togglingId === doc.id}
+                                                            onClick={() => openEdit(doc)}
+                                                        >
+                                                            Edit
+                                                        </Button>
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="sm"
+                                                                disabled={togglingId === doc.id}
+                                                                onClick={() => toggleActive(doc)}
+                                                            >
+                                                                {togglingId === doc.id
+                                                                    ? "Updating..."
+                                                                    : doc.active
+                                                                        ? "Deactivate"
+                                                                        : "Activate"}
+                                                            </Button>
+                                                        </TableCell>
                                             )}
-                                        </TableRow>
-                                    ))
+                                                    </TableRow>
+                                                    ))
                                 )}
-                            </TableBody>
+                                                </TableBody>
                         </Table>
                     </div>
-                </CardContent>
-            </Card>
+                        </CardContent>
+                    </Card>
 
-            <Dialog
-                open={Boolean(editingDoctor)}
-                onOpenChange={(open) => {
-                    if (!open) {
-                        setEditingDoctor(null);
-                        setEditError(null);
-                    }
-                }}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>Edit Doctor Profile</DialogTitle>
-                        <DialogDescription>Update department, speciality, and availability.</DialogDescription>
-                    </DialogHeader>
-                    <form noValidate onSubmit={handleUpdate} className="space-y-3">
-                        {editError && (
-                            <div
-                                role="alert"
-                                className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
-                            >
-                                {editError}
-                            </div>
-                        )}
-                        <div className="space-y-1">
-                            <Label htmlFor="edit-doc-name">Name</Label>
-                            <Input
-                                id="edit-doc-name"
-                                required
-                                value={editForm.name}
-                                onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
-                            />
-                        </div>
-                        <div className="space-y-1">
-                            <Label htmlFor="edit-doc-dept">Department</Label>
-                            <Input
-                                id="edit-doc-dept"
-                                required
-                                value={editForm.department}
-                                onChange={(e) => setEditForm({ ...editForm, department: e.target.value })}
-                            />
-                        </div>
-                        <div className="space-y-1">
-                            <Label htmlFor="edit-doc-spec">Speciality</Label>
-                            <Input
-                                id="edit-doc-spec"
-                                required
-                                value={editForm.speciality}
-                                onChange={(e) => setEditForm({ ...editForm, speciality: e.target.value })}
-                            />
-                        </div>
-                        <div className="space-y-1">
-                            <Label htmlFor="edit-doc-avail">Availability</Label>
-                            <Input
-                                id="edit-doc-avail"
-                                required
-                                value={editForm.availability}
-                                onChange={(e) => setEditForm({ ...editForm, availability: e.target.value })}
-                            />
-                        </div>
-                        <DialogFooter>
-                            <Button type="button" variant="outline" onClick={() => setEditingDoctor(null)}>
-                                Cancel
-                            </Button>
-                            <Button type="submit" disabled={savingEdit}>
-                                {savingEdit ? "Saving..." : "Save Changes"}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
-        </div>
-    );
+                    <Dialog
+                        open={Boolean(editingDoctor)}
+                        onOpenChange={(open) => {
+                            if (!open) {
+                                setEditingDoctor(null);
+                                setEditError(null);
+                            }
+                        }}
+                    >
+                        <DialogContent>
+                            <DialogHeader>
+                                <DialogTitle>Edit Doctor Profile</DialogTitle>
+                                <DialogDescription>Update department, speciality, and availability.</DialogDescription>
+                            </DialogHeader>
+                            <form noValidate onSubmit={handleUpdate} className="space-y-3">
+                                {editError && (
+                                    <div
+                                        role="alert"
+                                        className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+                                    >
+                                        {editError}
+                                    </div>
+                                )}
+                                <div className="space-y-1">
+                                    <Label htmlFor="edit-doc-name">Name</Label>
+                                    <Input
+                                        id="edit-doc-name"
+                                        required
+                                        value={editForm.name}
+                                        onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <Label htmlFor="edit-doc-dept">Department</Label>
+                                    <Input
+                                        id="edit-doc-dept"
+                                        required
+                                        value={editForm.department}
+                                        onChange={(e) => setEditForm({ ...editForm, department: e.target.value })}
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <Label htmlFor="edit-doc-spec">Speciality</Label>
+                                    <Input
+                                        id="edit-doc-spec"
+                                        required
+                                        value={editForm.speciality}
+                                        onChange={(e) => setEditForm({ ...editForm, speciality: e.target.value })}
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <Label htmlFor="edit-doc-avail">Availability</Label>
+                                    <Input
+                                        id="edit-doc-avail"
+                                        required
+                                        value={editForm.availability}
+                                        onChange={(e) => setEditForm({ ...editForm, availability: e.target.value })}
+                                    />
+                                </div>
+                                <DialogFooter>
+                                    <Button type="button" variant="outline" onClick={() => setEditingDoctor(null)}>
+                                        Cancel
+                                    </Button>
+                                    <Button type="submit" disabled={savingEdit}>
+                                        {savingEdit ? "Saving..." : "Save Changes"}
+                                    </Button>
+                                </DialogFooter>
+                            </form>
+                        </DialogContent>
+                    </Dialog>
+                </div>
+                );
 }

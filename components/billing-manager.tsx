@@ -317,7 +317,7 @@ export function BillingManager({
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
-                        <form noValidate onSubmit={handleCreateBill} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                        <form noValidate onSubmit={handleCreateBill} className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                             <div className="space-y-1.5">
                                 <Label htmlFor="bill-patient">Patient *</Label>
                                 <select
@@ -377,7 +377,7 @@ export function BillingManager({
                 </Card>
             )}
 
-            <div className="grid gap-6 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
                 {/* Bills List */}
                 <Card className="lg:col-span-1">
                     <CardHeader>
@@ -464,7 +464,7 @@ export function BillingManager({
                                     <form
                                         noValidate
                                         onSubmit={handleAddItem}
-                                        className="grid gap-3 rounded-lg border bg-slate-50 p-4 sm:grid-cols-2 lg:grid-cols-5"
+                                        className="grid grid-cols-1 gap-3 rounded-lg border bg-slate-50 p-4 sm:grid-cols-2 lg:grid-cols-5"
                                     >
                                         <div className="space-y-1">
                                             <Label htmlFor="item-category">Category</Label>
@@ -618,7 +618,7 @@ export function BillingManager({
                                     <form
                                         noValidate
                                         onSubmit={handleRecordPayment}
-                                        className="grid gap-3 rounded-lg border border-emerald-200 bg-emerald-50/40 p-4 sm:grid-cols-2 lg:grid-cols-4"
+                                        className="grid grid-cols-1 gap-3 rounded-lg border border-emerald-200 bg-emerald-50/40 p-4 sm:grid-cols-2 lg:grid-cols-4"
                                     >
                                         <div className="space-y-1">
                                             <div className="flex items-center justify-between">

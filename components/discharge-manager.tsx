@@ -212,7 +212,7 @@ export function DischargeManager({
                             />
                         ) : (
                             <>
-                                <div className="grid gap-4 lg:grid-cols-2">
+                                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                                     <div className="space-y-1.5">
                                         <Label htmlFor="discharge-admission">Select Active Inpatient *</Label>
                                         <select
@@ -252,7 +252,7 @@ export function DischargeManager({
                                                     {hasPendingBalance ? "Pending Dues" : "Cleared"}
                                                 </Badge>
                                             </div>
-                                            <div className="mt-2 grid grid-cols-3 gap-2">
+                                            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
                                                 <div>
                                                     <p className="text-xs text-slate-500">Billed</p>
                                                     <p className="font-medium">{formatPaise(billingSummary.totalPaise)}</p>
@@ -285,7 +285,7 @@ export function DischargeManager({
                                     )}
                                 </div>
 
-                                <form noValidate onSubmit={handleDischarge} className="grid gap-4 sm:grid-cols-2">
+                                <form noValidate onSubmit={handleDischarge} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                     <div className="space-y-1.5">
                                         <Label htmlFor="discharge-diagnosis">Final Diagnosis *</Label>
                                         <Input

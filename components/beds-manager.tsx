@@ -66,7 +66,10 @@ export function BedsManager({ initialWards, initialBeds, role }: BedsManagerProp
 
     const [wardFilter, setWardFilter] = useState("ALL");
     const [statusFilter, setStatusFilter] = useState<"ALL" | BedStatus>("ALL");
-    const [updatingBedId, setUpdatingBedId] = useState<string | null>(null);
+    const [updatingBedAction, setUpdatingBedAction] = useState<{
+        id: string;
+        target: BedStatus;
+    } | null>(null);
     const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(
         null
     );
@@ -184,8 +187,9 @@ export function BedsManager({ initialWards, initialBeds, role }: BedsManagerProp
     }
 
     async function handleBedStatusChange(bedId: string, nextStatus: BedStatus) {
+        if (updatingBedAction?.id === bedId) return;
         setFeedback(null);
-        setUpdatingBedId(bedId);
+        setUpdatingBedAction({ id: bedId, target: nextStatus });
 
         try {
             const res = await fetch(`/api/beds/${bedId}/status`, {
@@ -208,7 +212,7 @@ export function BedsManager({ initialWards, initialBeds, role }: BedsManagerProp
         } catch {
             setFeedback({ type: "error", text: "Network error while updating bed status" });
         } finally {
-            setUpdatingBedId(null);
+            setUpdatingBedAction(null);
         }
     }
 
@@ -256,8 +260,8 @@ export function BedsManager({ initialWards, initialBeds, role }: BedsManagerProp
                 <div
                     role={feedback.type === "error" ? "alert" : "status"}
                     className={`rounded-md border px-4 py-3 text-sm ${feedback.type === "success"
-                            ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                            : "border-red-200 bg-red-50 text-red-800"
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                        : "border-red-200 bg-red-50 text-red-800"
                         }`}
                 >
                     {feedback.text}
@@ -265,7 +269,7 @@ export function BedsManager({ initialWards, initialBeds, role }: BedsManagerProp
             )}
 
             {(canCreateWard || canManageBeds) && (
-                <div className="grid gap-6 lg:grid-cols-2">
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                     {canCreateWard && (
                         <Card>
                             <CardHeader>
@@ -284,7 +288,7 @@ export function BedsManager({ initialWards, initialBeds, role }: BedsManagerProp
                                             placeholder="General Ward A"
                                         />
                                     </div>
-                                    <div className="grid grid-cols-2 gap-3">
+                                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                         <div className="space-y-1.5">
                                             <Label htmlFor="ward-type">Ward Type *</Label>
                                             <Input
@@ -338,7 +342,7 @@ export function BedsManager({ initialWards, initialBeds, role }: BedsManagerProp
                                             ))}
                                         </select>
                                     </div>
-                                    <div className="grid grid-cols-3 gap-3">
+                                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                                         <div className="space-y-1.5">
                                             <Label htmlFor="bed-number">Bed No. *</Label>
                                             <Input
@@ -394,7 +398,7 @@ export function BedsManager({ initialWards, initialBeds, role }: BedsManagerProp
                         <CardTitle>Bed Inventory ({visibleBeds.length})</CardTitle>
                         <CardDescription>Filter by ward or operational status.</CardDescription>
                     </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <select
                             aria-label="Filter beds by ward"
                             value={wardFilter}
@@ -516,17 +520,22 @@ export function BedsManager({ initialWards, initialBeds, role }: BedsManagerProp
                                                                 Managed by IPD Discharge
                                                             </span>
                                                         ) : (
-                                                            (["AVAILABLE", "CLEANING", "MAINTENANCE"] as const).map((target) => (
-                                                                <Button
-                                                                    key={target}
-                                                                    variant={bed.status === target ? "secondary" : "outline"}
-                                                                    size="sm"
-                                                                    disabled={bed.status === target || updatingBedId === bed.id}
-                                                                    onClick={() => handleBedStatusChange(bed.id, target)}
-                                                                >
-                                                                    {target}
-                                                                </Button>
-                                                            ))
+                                                                (["AVAILABLE", "CLEANING", "MAINTENANCE"] as const).map((target) => {
+                                                                    const isUpdatingRow = updatingBedAction?.id === bed.id;
+                                                                    const isUpdatingTarget =
+                                                                        isUpdatingRow && updatingBedAction.target === target;
+                                                                    return (
+                                                                        <Button
+                                                                            key={target}
+                                                                            variant={bed.status === target ? "secondary" : "outline"}
+                                                                            size="sm"
+                                                                            disabled={bed.status === target || isUpdatingRow}
+                                                                            onClick={() => handleBedStatusChange(bed.id, target)}
+                                                                        >
+                                                                            {isUpdatingTarget ? "Updating..." : target}
+                                                                        </Button>
+                                                                    );
+                                                                })
                                                         )}
                                                     </TableCell>
                                                 )}

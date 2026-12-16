@@ -153,9 +153,9 @@ export function AppShell({ session, children }: AppShellProps) {
             )}
 
             {/* Main Content Column */}
-            <div className="flex flex-1 flex-col">
-                <header className="flex h-16 items-center justify-between border-b bg-white px-4 md:px-8">
-                    <div className="flex items-center gap-3">
+            <div className="flex min-w-0 flex-1 flex-col">
+                <header className="flex h-16 items-center justify-between gap-2 border-b bg-white px-4 md:px-8">
+                    <div className="flex min-w-0 items-center gap-3">
                         <Button
                             variant="ghost"
                             size="icon"
@@ -165,18 +165,18 @@ export function AppShell({ session, children }: AppShellProps) {
                         >
                             <Menu className="h-5 w-5" />
                         </Button>
-                        <span className="text-sm font-medium text-slate-600">
+                        <span className="truncate text-sm font-medium text-slate-600">
                             Hospital Information Management System
                         </span>
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="flex shrink-0 items-center gap-3">
                         <span className="hidden text-sm text-slate-600 sm:inline">{session.name}</span>
                         <Badge variant="outline">{session.role}</Badge>
                     </div>
                 </header>
 
-                <main className="flex-1 p-4 md:p-8">{children}</main>
+                <main className="min-w-0 flex-1 p-4 md:p-8">{children}</main>
             </div>
         </div>
     );
