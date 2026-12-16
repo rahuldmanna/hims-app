@@ -1,6 +1,3 @@
-﻿-- CreateSchema
-CREATE SCHEMA IF NOT EXISTS "public";
-
 -- CreateEnum
 CREATE TYPE "UserRole" AS ENUM ('ADMIN', 'RECEPTION', 'DOCTOR', 'BILLING');
 
@@ -9,6 +6,12 @@ CREATE TYPE "Gender" AS ENUM ('MALE', 'FEMALE', 'OTHER');
 
 -- CreateEnum
 CREATE TYPE "AppointmentStatus" AS ENUM ('BOOKED', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED', 'CANCELLED');
+
+-- CreateEnum
+CREATE TYPE "BedStatus" AS ENUM ('AVAILABLE', 'OCCUPIED', 'CLEANING', 'MAINTENANCE');
+
+-- CreateEnum
+CREATE TYPE "AdmissionStatus" AS ENUM ('ADMITTED', 'DISCHARGED');
 
 -- CreateTable
 CREATE TABLE "User" (
@@ -98,6 +101,49 @@ CREATE TABLE "Consultation" (
     CONSTRAINT "Consultation_pkey" PRIMARY KEY ("id")
 );
 
+-- CreateTable
+CREATE TABLE "Ward" (
+    "id" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "floor" TEXT,
+    "wardType" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Ward_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Bed" (
+    "id" TEXT NOT NULL,
+    "wardId" TEXT NOT NULL,
+    "bedNumber" TEXT NOT NULL,
+    "bedType" TEXT NOT NULL,
+    "status" "BedStatus" NOT NULL DEFAULT 'AVAILABLE',
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Bed_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Admission" (
+    "id" TEXT NOT NULL,
+    "patientId" TEXT NOT NULL,
+    "doctorId" TEXT NOT NULL,
+    "wardId" TEXT NOT NULL,
+    "bedId" TEXT NOT NULL,
+    "department" TEXT NOT NULL,
+    "reason" TEXT NOT NULL,
+    "status" "AdmissionStatus" NOT NULL DEFAULT 'ADMITTED',
+    "admittedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "dischargedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Admission_pkey" PRIMARY KEY ("id")
+);
+
 -- CreateIndex
 CREATE UNIQUE INDEX "User_email_key" ON "User"("email");
 
@@ -134,6 +180,30 @@ CREATE INDEX "Consultation_patientId_idx" ON "Consultation"("patientId");
 -- CreateIndex
 CREATE INDEX "Consultation_doctorId_idx" ON "Consultation"("doctorId");
 
+-- CreateIndex
+CREATE UNIQUE INDEX "Ward_name_key" ON "Ward"("name");
+
+-- CreateIndex
+CREATE INDEX "Bed_status_idx" ON "Bed"("status");
+
+-- CreateIndex
+CREATE INDEX "Bed_wardId_idx" ON "Bed"("wardId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Bed_wardId_bedNumber_key" ON "Bed"("wardId", "bedNumber");
+
+-- CreateIndex
+CREATE INDEX "Admission_patientId_idx" ON "Admission"("patientId");
+
+-- CreateIndex
+CREATE INDEX "Admission_doctorId_idx" ON "Admission"("doctorId");
+
+-- CreateIndex
+CREATE INDEX "Admission_bedId_idx" ON "Admission"("bedId");
+
+-- CreateIndex
+CREATE INDEX "Admission_status_idx" ON "Admission"("status");
+
 -- AddForeignKey
 ALTER TABLE "Doctor" ADD CONSTRAINT "Doctor_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
@@ -152,3 +222,17 @@ ALTER TABLE "Consultation" ADD CONSTRAINT "Consultation_patientId_fkey" FOREIGN 
 -- AddForeignKey
 ALTER TABLE "Consultation" ADD CONSTRAINT "Consultation_doctorId_fkey" FOREIGN KEY ("doctorId") REFERENCES "Doctor"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
+-- AddForeignKey
+ALTER TABLE "Bed" ADD CONSTRAINT "Bed_wardId_fkey" FOREIGN KEY ("wardId") REFERENCES "Ward"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Admission" ADD CONSTRAINT "Admission_patientId_fkey" FOREIGN KEY ("patientId") REFERENCES "Patient"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Admission" ADD CONSTRAINT "Admission_doctorId_fkey" FOREIGN KEY ("doctorId") REFERENCES "Doctor"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Admission" ADD CONSTRAINT "Admission_wardId_fkey" FOREIGN KEY ("wardId") REFERENCES "Ward"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Admission" ADD CONSTRAINT "Admission_bedId_fkey" FOREIGN KEY ("bedId") REFERENCES "Bed"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

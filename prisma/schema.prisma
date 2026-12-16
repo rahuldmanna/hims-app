@@ -61,6 +61,8 @@ model Patient {
   emergencyContactPhone  String
   appointments           Appointment[]
   consultations          Consultation[]
+  admissions             Admission[]
+
 
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
@@ -80,6 +82,8 @@ model Doctor {
   user         User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
   appointments Appointment[]
   consultations Consultation[]
+  admissions   Admission[]
+
 
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -126,5 +130,71 @@ model Consultation {
 
   @@index([patientId])
   @@index([doctorId])
+}
+
+enum BedStatus {
+  AVAILABLE
+  OCCUPIED
+  CLEANING
+  MAINTENANCE
+}
+
+enum AdmissionStatus {
+  ADMITTED
+  DISCHARGED
+}
+
+model Ward {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  floor     String?
+  wardType  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  beds       Bed[]
+  admissions Admission[]
+}
+
+model Bed {
+  id         String    @id @default(cuid())
+  wardId     String
+  bedNumber  String
+  bedType    String
+  status     BedStatus @default(AVAILABLE)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  ward       Ward        @relation(fields: [wardId], references: [id], onDelete: Restrict)
+  admissions Admission[]
+
+  @@unique([wardId, bedNumber])
+  @@index([status])
+  @@index([wardId])
+}
+
+model Admission {
+  id          String          @id @default(cuid())
+  patientId   String
+  doctorId    String
+  wardId      String
+  bedId       String
+  department  String
+  reason      String
+  status      AdmissionStatus @default(ADMITTED)
+  admittedAt  DateTime        @default(now())
+  dischargedAt DateTime?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor  Doctor  @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  ward    Ward    @relation(fields: [wardId], references: [id], onDelete: Restrict)
+  bed     Bed     @relation(fields: [bedId], references: [id], onDelete: Restrict)
+
+  @@index([patientId])
+  @@index([doctorId])
+  @@index([bedId])
+  @@index([status])
 }
 
