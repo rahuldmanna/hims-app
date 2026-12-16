@@ -105,16 +105,37 @@ export async function POST(req: Request) {
                 0
             );
 
+            let appliedOverrideReason: string | null = null;
+            let overriddenByUserId: string | null = null;
+
             if (outstandingBalancePaise > 0) {
-                throw new DischargeError(
-                    `Discharge blocked: outstanding balance of ${formatPaise(
-                        outstandingBalancePaise
-                    )} must be settled before discharge.`,
-                    409
-                );
+                if (!parsed.data.adminOverride) {
+                    throw new DischargeError(
+                        `Discharge blocked: outstanding balance of ${formatPaise(
+                            outstandingBalancePaise
+                        )} must be settled before discharge.`,
+                        409
+                    );
+                }
+
+                if (guard.session.role !== "ADMIN") {
+                    throw new DischargeError(
+                        "Forbidden: only an ADMIN can override an unpaid balance at discharge",
+                        403
+                    );
+                }
+
+                if (!parsed.data.overrideReason || parsed.data.overrideReason.length < 5) {
+                    throw new DischargeError(
+                        "An override reason (at least 5 characters) is required for Admin discharge override",
+                        400
+                    );
+                }
+
+                appliedOverrideReason = parsed.data.overrideReason;
+                overriddenByUserId = guard.session.userId;
             }
 
-            // 1. Atomically transition admission from ADMITTED to DISCHARGED
             const updatedAdmission = await tx.admission.updateMany({
                 where: {
                     id: admission.id,
@@ -130,7 +151,6 @@ export async function POST(req: Request) {
                 throw new DischargeError("Admission state changed concurrently; discharge aborted", 409);
             }
 
-            // 2. Atomically release bed from OCCUPIED to AVAILABLE
             const releasedBed = await tx.bed.updateMany({
                 where: {
                     id: admission.bedId,
@@ -145,8 +165,7 @@ export async function POST(req: Request) {
                 throw new DischargeError("Bed state could not be released atomically; rolling back", 409);
             }
 
-            // 3. Create the Discharge record inside the same transaction
-            return tx.discharge.create({
+            const createdDischarge = await tx.discharge.create({
                 data: {
                     admissionId: admission.id,
                     dischargeAt,
@@ -154,7 +173,9 @@ export async function POST(req: Request) {
                     summary: parsed.data.summary,
                     advice: parsed.data.advice,
                     followUp: parsed.data.followUp ?? null,
-                    finalStatus: "COMPLETED",
+                    finalStatus: appliedOverrideReason ? "COMPLETED_WITH_OVERRIDE" : "COMPLETED",
+                    overriddenByUserId,
+                    overrideReason: appliedOverrideReason,
                 },
                 include: {
                     admission: {
@@ -177,6 +198,30 @@ export async function POST(req: Request) {
                     },
                 },
             });
+
+            if (appliedOverrideReason) {
+                await tx.auditLog.create({
+                    data: {
+                        actorId: guard.session.userId,
+                        actorEmail: guard.session.email,
+                        actorRole: guard.session.role,
+                        action: "DISCHARGE_BALANCE_OVERRIDE",
+                        entityType: "Admission",
+                        entityId: admission.id,
+                        reason: appliedOverrideReason,
+                        metadata: JSON.stringify({
+                            dischargeId: createdDischarge.id,
+                            patientId: admission.patientId,
+                            uhid: admission.patient.uhid,
+                            outstandingBalancePaise,
+                            bedId: admission.bedId,
+                            bedNumber: admission.bed.bedNumber,
+                        }),
+                    },
+                });
+            }
+
+            return createdDischarge;
         });
 
         return NextResponse.json({ discharge }, { status: 201 });

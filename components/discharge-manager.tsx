@@ -67,6 +67,8 @@ export function DischargeManager({
         summary: "",
         advice: "",
         followUp: "",
+        adminOverride: false,
+        overrideReason: "",
     });
     const [submitting, setSubmitting] = useState(false);
     const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(
@@ -74,6 +76,7 @@ export function DischargeManager({
     );
 
     const canDischarge = role === "ADMIN" || role === "RECEPTION" || role === "DOCTOR";
+    const isAdmin = role === "ADMIN";
 
     const selectedAdmission = useMemo(() => {
         return activeAdmissions.find((a) => a.id === selectedAdmissionId) ?? activeAdmissions[0] ?? null;
@@ -92,6 +95,8 @@ export function DischargeManager({
         };
     }, [selectedAdmission]);
 
+    const hasPendingBalance = billingSummary.balancePaise > 0;
+
     async function handleDischarge(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
         if (!selectedAdmission) return;
@@ -109,6 +114,11 @@ export function DischargeManager({
                     summary: form.summary,
                     advice: form.advice,
                     followUp: form.followUp || undefined,
+                    adminOverride: hasPendingBalance && isAdmin ? form.adminOverride : false,
+                    overrideReason:
+                        hasPendingBalance && isAdmin && form.adminOverride
+                            ? form.overrideReason
+                            : undefined,
                 }),
             });
 
@@ -129,6 +139,8 @@ export function DischargeManager({
                 summary: "",
                 advice: "",
                 followUp: "",
+                adminOverride: false,
+                overrideReason: "",
             });
             setFeedback({
                 type: "success",
@@ -157,8 +169,8 @@ export function DischargeManager({
                 <div
                     role="status"
                     className={`rounded-md border px-4 py-3 text-sm ${feedback.type === "success"
-                            ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                            : "border-red-200 bg-red-50 text-red-800"
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                        : "border-red-200 bg-red-50 text-red-800"
                         }`}
                 >
                     {feedback.text}
@@ -170,7 +182,7 @@ export function DischargeManager({
                     <CardHeader>
                         <CardTitle>Initiate IPD Discharge</CardTitle>
                         <CardDescription>
-                            Discharge cannot be finalized while the patient has an unpaid outstanding balance.
+                            Discharge is blocked when dues remain unless an Admin records a documented override.
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-6">
@@ -186,7 +198,14 @@ export function DischargeManager({
                                         <select
                                             id="discharge-admission"
                                             value={selectedAdmission?.id ?? ""}
-                                            onChange={(e) => setSelectedAdmissionId(e.target.value)}
+                                            onChange={(e) => {
+                                                setSelectedAdmissionId(e.target.value);
+                                                setForm((prev) => ({
+                                                    ...prev,
+                                                    adminOverride: false,
+                                                    overrideReason: "",
+                                                }));
+                                            }}
                                             className="flex h-10 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
                                         >
                                             {activeAdmissions.map((adm) => (
@@ -198,7 +217,6 @@ export function DischargeManager({
                                         </select>
                                     </div>
 
-                                    {/* Final Bill & Balance Summary Box */}
                                     {selectedAdmission && (
                                         <div className="rounded-lg border bg-slate-50 p-4 text-sm">
                                             <div className="flex items-center justify-between">
@@ -206,12 +224,12 @@ export function DischargeManager({
                                                 <Badge
                                                     variant="outline"
                                                     className={
-                                                        billingSummary.balancePaise > 0
+                                                        hasPendingBalance
                                                             ? "border-rose-200 bg-rose-50 text-rose-700"
                                                             : "border-emerald-200 bg-emerald-50 text-emerald-700"
                                                     }
                                                 >
-                                                    {billingSummary.balancePaise > 0 ? "Pending Dues" : "Cleared"}
+                                                    {hasPendingBalance ? "Pending Dues" : "Cleared"}
                                                 </Badge>
                                             </div>
                                             <div className="mt-2 grid grid-cols-3 gap-2">
@@ -232,13 +250,15 @@ export function DischargeManager({
                                                     </p>
                                                 </div>
                                             </div>
-                                            {billingSummary.balancePaise > 0 && (
+                                            {hasPendingBalance && (
                                                 <p className="mt-2 text-xs text-rose-700">
                                                     Settle remaining dues in{" "}
                                                     <Link href="/billing" className="font-medium underline">
                                                         Billing & Payments
                                                     </Link>{" "}
-                                                    before finalizing discharge.
+                                                    {isAdmin
+                                                        ? "or enable Admin Override below with an audit reason."
+                                                        : "before finalizing discharge."}
                                                 </p>
                                             )}
                                         </div>
@@ -301,6 +321,42 @@ export function DischargeManager({
                                         />
                                     </div>
 
+                                    {hasPendingBalance && isAdmin && (
+                                        <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50/70 p-4 sm:col-span-2">
+                                            <label className="flex items-center gap-2 text-sm font-medium text-amber-950">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={form.adminOverride}
+                                                    onChange={(e) =>
+                                                        setForm({
+                                                            ...form,
+                                                            adminOverride: e.target.checked,
+                                                            overrideReason: e.target.checked ? form.overrideReason : "",
+                                                        })
+                                                    }
+                                                    className="h-4 w-4 rounded border-amber-400"
+                                                />
+                                                Admin Override: Allow discharge with unpaid balance (logged to AuditLog)
+                                            </label>
+
+                                            {form.adminOverride && (
+                                                <div className="space-y-1">
+                                                    <Label htmlFor="override-reason">Audit Override Reason *</Label>
+                                                    <Input
+                                                        id="override-reason"
+                                                        required
+                                                        minLength={5}
+                                                        value={form.overrideReason}
+                                                        onChange={(e) =>
+                                                            setForm({ ...form, overrideReason: e.target.value })
+                                                        }
+                                                        placeholder="Approved TPA/insurance settlement pending post-discharge"
+                                                    />
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+
                                     <div className="sm:col-span-2">
                                         <Button type="submit" disabled={submitting || !selectedAdmission}>
                                             {submitting ? "Finalizing Discharge..." : "Finalize Discharge & Release Bed"}
@@ -327,7 +383,7 @@ export function DischargeManager({
                                     <TableHead>Ward / Released Bed</TableHead>
                                     <TableHead>Final Diagnosis</TableHead>
                                     <TableHead>Follow-up</TableHead>
-                                    <TableHead>Status</TableHead>
+                                    <TableHead>Status & Audit</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
@@ -355,7 +411,21 @@ export function DischargeManager({
                                             <TableCell>{d.diagnosis}</TableCell>
                                             <TableCell>{d.followUp || "—"}</TableCell>
                                             <TableCell>
-                                                <Badge variant="secondary">{d.finalStatus}</Badge>
+                                                <Badge
+                                                    variant={d.overrideReason ? "outline" : "secondary"}
+                                                    className={
+                                                        d.overrideReason
+                                                            ? "border-amber-300 bg-amber-50 text-amber-900"
+                                                            : undefined
+                                                    }
+                                                >
+                                                    {d.overrideReason ? "ADMIN OVERRIDE" : d.finalStatus}
+                                                </Badge>
+                                                {d.overrideReason && (
+                                                    <p className="mt-1 text-xs text-amber-800">
+                                                        Reason: {d.overrideReason}
+                                                    </p>
+                                                )}
                                             </TableCell>
                                         </TableRow>
                                     ))
