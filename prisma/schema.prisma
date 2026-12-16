@@ -186,6 +186,7 @@ model Admission {
   admittedAt  DateTime        @default(now())
   dischargedAt DateTime?
   bills       Bill[]
+  discharge   Discharge?
 
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
@@ -277,5 +278,37 @@ model Payment {
   @@index([billId])
 }
 
+model Discharge {
+  id                  String   @id @default(cuid())
+  admissionId         String   @unique
+  dischargeAt         DateTime @default(now())
+  diagnosis           String
+  summary             String
+  advice              String
+  followUp            String?
+  finalStatus         String   @default("COMPLETED")
+  overriddenByUserId  String?
+  overrideReason      String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  admission Admission @relation(fields: [admissionId], references: [id], onDelete: Restrict)
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String
+  actorEmail String
+  actorRole  UserRole
+  action     String
+  entityType String
+  entityId   String
+  reason     String
+  metadata   String?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([actorId])
+}
 
 
