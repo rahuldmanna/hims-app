@@ -4,6 +4,7 @@ A full-stack Hospital Information Management System built with Next.js (App Rout
 
 - **Live Deployment:** https://hims-app-omega.vercel.app/
 - **Repository:** https://github.com/rahuldmanna/hims-app
+- **API Documentation:** [docs/API.md](docs/API.md)
 
 ---
 
