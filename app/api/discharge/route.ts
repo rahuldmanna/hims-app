@@ -7,6 +7,16 @@ import { formatPaise } from "@/lib/billing";
 const DISCHARGE_READ_ROLES = ["ADMIN", "RECEPTION", "DOCTOR", "BILLING"] as const;
 const DISCHARGE_WRITE_ROLES = ["ADMIN", "RECEPTION", "DOCTOR"] as const;
 
+class DischargeError extends Error {
+    statusCode: number;
+
+    constructor(message: string, statusCode: number) {
+        super(message);
+        this.name = "DischargeError";
+        this.statusCode = statusCode;
+    }
+}
+
 export async function GET() {
     const guard = await requireRouteRole([...DISCHARGE_READ_ROLES]);
     if (!guard.ok) return guard.response;
@@ -63,54 +73,80 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "Invalid discharge date and time" }, { status: 400 });
         }
 
-        const admission = await prisma.admission.findUnique({
-            where: { id: parsed.data.admissionId },
-            include: {
-                patient: {
-                    include: {
-                        bills: {
-                            where: {
-                                OR: [{ admissionId: parsed.data.admissionId }, { admissionId: null }],
+        const discharge = await prisma.$transaction(async (tx) => {
+            const admission = await tx.admission.findUnique({
+                where: { id: parsed.data.admissionId },
+                include: {
+                    patient: {
+                        include: {
+                            bills: {
+                                where: {
+                                    OR: [{ admissionId: parsed.data.admissionId }, { admissionId: null }],
+                                },
                             },
                         },
                     },
+                    ward: true,
+                    bed: true,
+                    discharge: true,
                 },
-                ward: true,
-                bed: true,
-                discharge: true,
-            },
-        });
+            });
 
-        if (!admission) {
-            return NextResponse.json({ error: "Admission record not found" }, { status: 404 });
-        }
+            if (!admission) {
+                throw new DischargeError("Admission record not found", 404);
+            }
 
-        if (admission.status !== "ADMITTED" || admission.discharge) {
-            return NextResponse.json(
-                { error: "This admission has already been discharged" },
-                { status: 409 }
+            if (admission.status !== "ADMITTED" || admission.discharge) {
+                throw new DischargeError("This admission has already been discharged", 409);
+            }
+
+            const outstandingBalancePaise = admission.patient.bills.reduce(
+                (sum, bill) => sum + bill.balancePaise,
+                0
             );
-        }
 
-        const outstandingBalancePaise = admission.patient.bills.reduce(
-            (sum, bill) => sum + bill.balancePaise,
-            0
-        );
-
-        if (outstandingBalancePaise > 0) {
-            return NextResponse.json(
-                {
-                    error: `Discharge blocked: outstanding balance of ${formatPaise(
+            if (outstandingBalancePaise > 0) {
+                throw new DischargeError(
+                    `Discharge blocked: outstanding balance of ${formatPaise(
                         outstandingBalancePaise
                     )} must be settled before discharge.`,
-                    outstandingBalancePaise,
-                },
-                { status: 409 }
-            );
-        }
+                    409
+                );
+            }
 
-        const [discharge] = await prisma.$transaction([
-            prisma.discharge.create({
+            // 1. Atomically transition admission from ADMITTED to DISCHARGED
+            const updatedAdmission = await tx.admission.updateMany({
+                where: {
+                    id: admission.id,
+                    status: "ADMITTED",
+                },
+                data: {
+                    status: "DISCHARGED",
+                    dischargedAt: dischargeAt,
+                },
+            });
+
+            if (updatedAdmission.count === 0) {
+                throw new DischargeError("Admission state changed concurrently; discharge aborted", 409);
+            }
+
+            // 2. Atomically release bed from OCCUPIED to AVAILABLE
+            const releasedBed = await tx.bed.updateMany({
+                where: {
+                    id: admission.bedId,
+                    status: "OCCUPIED",
+                },
+                data: {
+                    status: "AVAILABLE",
+                },
+            });
+
+            if (releasedBed.count === 0) {
+                throw new DischargeError("Bed state could not be released atomically; rolling back", 409);
+            }
+
+            // 3. Create the Discharge record inside the same transaction
+            return tx.discharge.create({
                 data: {
                     admissionId: admission.id,
                     dischargeAt,
@@ -140,22 +176,14 @@ export async function POST(req: Request) {
                         },
                     },
                 },
-            }),
-            prisma.admission.update({
-                where: { id: admission.id },
-                data: {
-                    status: "DISCHARGED",
-                    dischargedAt: dischargeAt,
-                },
-            }),
-            prisma.bed.update({
-                where: { id: admission.bedId },
-                data: { status: "AVAILABLE" },
-            }),
-        ]);
+            });
+        });
 
         return NextResponse.json({ discharge }, { status: 201 });
     } catch (err) {
+        if (err instanceof DischargeError) {
+            return NextResponse.json({ error: err.message }, { status: err.statusCode });
+        }
         console.error("POST /api/discharge error:", err);
         return NextResponse.json({ error: "Failed to complete discharge" }, { status: 500 });
     }
