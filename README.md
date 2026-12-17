@@ -84,9 +84,26 @@ Create a `.env` file in the project root (see `.env.example`) with the following
 1. Sign in as `reception@hims.local` (`DemoPass@123`) and register a new patient on `/patients` (auto-generates a `UHID-2026-NNNNNN` ID).
 2. Book an appointment on `/appointments` and advance its status through `Confirmed` → `Checked-in`.
 3. Sign in as `doctor@hims.local`, open **Consult** on the appointment, and save diagnosis, notes, and prescription items (marks the visit `Completed`).
-4. Admit the patient on `/admissions` to an `AVAILABLE` bed (e.g., `GW-101`) and confirm `/beds` shows the bed as `OCCUPIED`.
-5. Sign in as `reception@hims.local` and create a bill on `/billing`, add itemized room/bed and consultation charges, and verify the unpaid balance guard blocks discharge on `/discharge`.
-6. Record full payment on `/billing` (`paymentStatus` updates to `PAID` with `₹0.00` balance), then complete discharge on `/discharge` and confirm the bed returns to `AVAILABLE`.
+4. Sign in as `reception@hims.local`, admit the patient on `/admissions` to an `AVAILABLE` bed (e.g., `GW-101` or `PW-201`), and confirm `/beds` shows the bed as `OCCUPIED`.
+5. Sign in as `billing@hims.local` (`DemoPass@123`) to create a bill on `/billing` and add itemized room/bed and consultation charges, then switch to `reception@hims.local` and verify the unpaid balance guard blocks discharge on `/discharge`.
+6. Sign in as `billing@hims.local` to record full payment on `/billing` (`paymentStatus` updates to `PAID` with `₹0.00` balance), then sign in as `reception@hims.local` (or `admin@hims.local`) to complete discharge on `/discharge` and confirm the bed returns to `AVAILABLE`.
+
+---
+
+## Walkthrough Screenshots
+
+| Step                                       | Screen                                   | Preview                                                                                         |
+| :----------------------------------------- | :--------------------------------------- | :---------------------------------------------------------------------------------------------- |
+| **1. Dashboard Overview**                  | `/` (`reception@hims.local`)             | ![Dashboard Overview](docs/screenshots/01-login-dashboard.png)                                  |
+| **2. Patient Registration & UHID**         | `/patients` (`reception@hims.local`)     | ![Patient Registration & UHID](docs/screenshots/02-patient-registration-uhid.png)               |
+| **3. Appointment Booking & Check-in**      | `/appointments` (`reception@hims.local`) | ![Appointment Booking & Check-in](docs/screenshots/03-appointment-booked-checked-in.png)        |
+| **4. Doctor Consultation**                 | `/appointments` (`doctor@hims.local`)    | ![Doctor Consultation](docs/screenshots/04-doctor-consultation-completed.png)                   |
+| **5. IPD Admission**                       | `/admissions` (`reception@hims.local`)   | ![IPD Admission](docs/screenshots/05-ipd-admission.png)                                         |
+| **6. Bed Marked Occupied**                 | `/beds` (`reception@hims.local`)         | ![Bed Marked Occupied](docs/screenshots/06-bed-occupied.png)                                    |
+| **7. Itemized Billing**                    | `/billing` (`billing@hims.local`)        | ![Itemized Billing](docs/screenshots/07-billing-itemized-charges.png)                           |
+| **8. Unpaid Balance Discharge Guard**      | `/discharge` (`reception@hims.local`)    | ![Unpaid Balance Discharge Guard](docs/screenshots/08-discharge-unpaid-guard.png)               |
+| **9. Full Payment (`PAID`)**               | `/billing` (`billing@hims.local`)        | ![Full Payment Recorded](docs/screenshots/09-billing-full-payment-paid.png)                     |
+| **10. Discharge Completed & Bed Released** | `/discharge` (`reception@hims.local`)    | ![Discharge Completed & Bed Released](docs/screenshots/10-discharge-completed-bed-released.png) |
 
 ---
 
