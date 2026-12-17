@@ -44,14 +44,14 @@ A full-stack Hospital Information Management System built with Next.js (App Rout
 
 All seeded demo accounts use the password: **`DemoPass@123`**
 
-| Role | Name | Email | Primary Access |
-| :--- | :--- | :--- | :--- |
-| **ADMIN** | Dr. Rohan Kulkarni | `admin@hims.local` | Full access across all modules, ward creation, patient deletion, audited discharge override |
-| **RECEPTION** | Meera Nair | `reception@hims.local` | Patient registration/edits, appointment booking, bed status, IPD admissions, billing, standard discharge |
-| **DOCTOR** | Dr. Kavita Nair | `doctor@hims.local` | View patients/beds/bills, update appointment status, record clinical consultations, IPD admissions/discharge |
-| **BILLING** | Suresh Iyer | `billing@hims.local` | Create bills, add itemized charges, record full/partial payments, view patient & admission records |
+| Role          | Name               | Email                  | Primary Access                                                                                               |
+| :------------ | :----------------- | :--------------------- | :----------------------------------------------------------------------------------------------------------- |
+| **ADMIN**     | Dr. Rohan Kulkarni | `admin@hims.local`     | Full access across all modules, ward creation, patient deletion, audited discharge override                  |
+| **RECEPTION** | Meera Nair         | `reception@hims.local` | Patient registration/edits, appointment booking, bed status, IPD admissions, billing, standard discharge     |
+| **DOCTOR**    | Dr. Kavita Nair    | `doctor@hims.local`    | View patients/beds/bills, update appointment status, record clinical consultations, IPD admissions/discharge |
+| **BILLING**   | Suresh Iyer        | `billing@hims.local`   | Create bills, add itemized charges, record full/partial payments, view patient & admission records           |
 
-*(Note: All seeded users, patients, and clinical records are synthetic test data.)*
+_(Note: All seeded users, patients, and clinical records are synthetic test data.)_
 
 ---
 
@@ -59,12 +59,12 @@ All seeded demo accounts use the password: **`DemoPass@123`**
 
 Create a `.env` file in the project root (see `.env.example`) with the following variables:
 
-| Variable | Required | Description |
-| :--- | :--- | :--- |
-| `DATABASE_URL` | Yes | PostgreSQL pooled connection string (e.g., Neon `-pooler` URL) used by Prisma Client at runtime |
-| `DIRECT_URL` | Yes | PostgreSQL direct connection string used by Prisma CLI for migrations (`prisma migrate`) |
-| `AUTH_SECRET` | Yes | Secret key (minimum 32 characters) used to sign and verify JWT session cookies |
-| `BILL_TAX_BPS` | No | Optional integer tax rate in basis points (defaults to `0`; e.g., `500` = 5% tax) |
+| Variable       | Required | Description                                                                                     |
+| :------------- | :------- | :---------------------------------------------------------------------------------------------- |
+| `DATABASE_URL` | Yes      | PostgreSQL pooled connection string (e.g., Neon `-pooler` URL) used by Prisma Client at runtime |
+| `DIRECT_URL`   | Yes      | PostgreSQL direct connection string used by Prisma CLI for migrations (`prisma migrate`)        |
+| `AUTH_SECRET`  | Yes      | Secret key (minimum 32 characters) used to sign and verify JWT session cookies                  |
+| `BILL_TAX_BPS` | No       | Optional integer tax rate in basis points (defaults to `0`; e.g., `500` = 5% tax)               |
 
 ---
 

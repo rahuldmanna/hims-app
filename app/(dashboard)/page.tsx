@@ -2,7 +2,6 @@ import { prisma } from "@/lib/prisma";
 import { requireSessionRole } from "@/lib/require-role";
 import { DashboardOverview } from "@/components/dashboard-overview";
 
-
 export default async function DashboardHomePage() {
   await requireSessionRole(["ADMIN", "RECEPTION", "DOCTOR", "BILLING"]);
 
